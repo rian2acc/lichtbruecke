@@ -1115,6 +1115,8 @@ code {
 }
 
 .camera-frame video {
+  position: relative;
+  z-index: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -1126,14 +1128,11 @@ code {
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 2;
   width: 68%;
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   pointer-events: none;
-}
-
-.guide.turbo {
-  width: 74%;
 }
 
 .guide i {
@@ -1143,10 +1142,6 @@ code {
   border-color: #fff;
   border-style: solid;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
-}
-
-.guide.turbo i {
-  border-color: var(--mint);
 }
 
 .guide i:nth-child(1) {
@@ -1177,10 +1172,89 @@ code {
   border-bottom-right-radius: 10px;
 }
 
+.guide-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.guide-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 116px);
+  padding: 7px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(8, 16, 24, 0.78);
+  color: var(--white);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  transform: translateX(-50%);
+  backdrop-filter: blur(8px);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  pointer-events: none;
+}
+
+.guide-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+  flex: none;
+}
+
+.guide-pill.found {
+  background: rgba(255, 90, 42, 0.92);
+}
+
+.guide-pill.found i {
+  background: var(--white);
+}
+
+.guide-pill.decoded {
+  background: var(--mint);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.guide-pill.decoded i {
+  background: var(--ink);
+  animation: guide-dot 1.8s ease-in-out infinite;
+}
+
+@keyframes guide-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(11, 27, 43, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(11, 27, 43, 0);
+  }
+}
+
 .camera-badge {
   position: absolute;
   top: 12px;
   left: 12px;
+  z-index: 3;
   max-width: calc(100% - 24px);
   padding: 7px 9px;
   border-radius: 999px;
@@ -1201,6 +1275,7 @@ code {
   position: absolute;
   right: 12px;
   bottom: 12px;
+  z-index: 3;
   padding: 8px 12px;
   border: 1.5px solid var(--ink);
   border-radius: 999px;
@@ -1476,11 +1551,6 @@ code {
   .guide {
     width: auto;
     height: 82%;
-  }
-
-  .guide.turbo {
-    width: auto;
-    height: 86%;
   }
 }
 
