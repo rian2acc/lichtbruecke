@@ -36,6 +36,7 @@ Ein eigenes Raster aus 92×92 Kacheln. Vier Magenta-Markierungen in den Ecken ze
 
 - Grenze in der App: 16 MB.
 - Ungefähre Rate: 12 KB/s (1.200 Bytes pro Rahmen, 10 Rahmen pro Sekunde).
+- Ein **animierter Guide** auf dem Empfänger folgt den vier erkannten Eckmarkierungen und zeigt den Zustand: „Rahmen suchen“, „Rahmen gefunden“ (Markierungen da, Daten noch nicht lesbar) oder „Rahmen erkannt“ (Rahmen lesbar).
 - Zusätzlich zum Live-Scannen kann der Empfänger ein **Zeitlupen-Video** vom sendenden Bildschirm laden. Die App spielt das Video ab und liest es Frame für Frame aus.
 - Funktioniert komplett ohne Netzwerk.
 
@@ -124,7 +125,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 25 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
+bun test          # 28 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/ und Web-App nach docs/
 bun run dev:web   # Web-App bauen und auf http://0.0.0.0:3000 ausliefern
@@ -156,6 +157,7 @@ src/index.ts     CLI-Einstieg
 web/             Handy-Web-App (PWA)
   app.ts         Oberfläche und Abläufe
   scanner.ts     Kamera, QR-Scanner (jsQR), Turbo-Decoder
+  guide.ts       Animierter Turbo-Guide auf dem Empfänger
   webrtc.ts      Funkbrücke zwischen zwei Browsern
   render.ts      QR und Farbkacheln auf Canvas zeichnen
   sw.js          Offline-Cache

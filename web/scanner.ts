@@ -1,8 +1,17 @@
 import jsQR from 'jsqr'
 import type { Frame } from '../src/core/protocol'
-import { decodeTurboFromImageData } from '../src/core/turbo'
+import { detectTurbo, type TurboCorners } from '../src/core/turbo'
 
 export type ScanMode = 'qr' | 'turbo'
+
+export interface TurboGuideUpdate {
+  corners: TurboCorners | null
+  frameOk: boolean
+  imageWidth: number
+  imageHeight: number
+  videoWidth: number
+  videoHeight: number
+}
 
 export interface CameraScannerOptions {
   video: HTMLVideoElement
@@ -10,6 +19,7 @@ export interface CameraScannerOptions {
   mode: ScanMode
   onQrText?: (text: string) => void
   onFrame?: (frame: Frame) => void
+  onTurboGuide?: (update: TurboGuideUpdate) => void
   fps?: number
 }
 
@@ -19,6 +29,7 @@ export class CameraScanner {
   private readonly mode: ScanMode
   private readonly onQrText?: (text: string) => void
   private readonly onFrame?: (frame: Frame) => void
+  private readonly onTurboGuide?: (update: TurboGuideUpdate) => void
   private readonly fps: number
   private stream: MediaStream | null = null
   private raf = 0
@@ -33,6 +44,7 @@ export class CameraScanner {
     this.mode = options.mode
     this.onQrText = options.onQrText
     this.onFrame = options.onFrame
+    this.onTurboGuide = options.onTurboGuide
     this.fps = options.fps ?? 12
   }
 
@@ -141,8 +153,16 @@ export class CameraScanner {
       }
     } else {
       try {
-        const frame = decodeTurboFromImageData(image)
-        if (frame) this.onFrame?.(frame)
+        const detection = detectTurbo(image)
+        this.onTurboGuide?.({
+          corners: detection.corners,
+          frameOk: detection.frame !== null,
+          imageWidth: width,
+          imageHeight: height,
+          videoWidth: video.videoWidth,
+          videoHeight: video.videoHeight,
+        })
+        if (detection.frame) this.onFrame?.(detection.frame)
       } catch {
         // Nächsten Rahmen versuchen.
       }

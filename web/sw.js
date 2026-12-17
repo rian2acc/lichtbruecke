@@ -1,4 +1,4 @@
-const CACHE = 'lichtbruecke-v4'
+const CACHE = 'lichtbruecke-v5'
 const SCOPE = self.registration.scope
 const INDEX = new URL('./index.html', SCOPE).href
 const ASSETS = [

@@ -2,8 +2,12 @@ import { expect, test } from 'bun:test'
 import { createTransferFrames, decodeFrame, encodeFrame, type Frame } from '../src/core/protocol'
 import {
   decodeTurboFromImageData,
+  detectTurbo,
   encodeTurboTiles,
   solveHomography,
+  TURBO_CODE_OFFSET,
+  TURBO_DATA_COL0,
+  TURBO_DATA_ROW0,
   TURBO_GRID,
   turboTilesToRgba,
   type RgbaImage,
@@ -122,6 +126,59 @@ test('Ein leeres Bild ergibt keinen Rahmen', () => {
     data: new Uint8ClampedArray(64 * 64 * 4).fill(255),
   }
   expect(decodeTurboFromImageData(image)).toBeNull()
+})
+
+function dimImage(image: RgbaImage, factor: number): RgbaImage {
+  const data = new Uint8ClampedArray(image.data.length)
+  for (let i = 0; i < image.data.length; i += 4) {
+    data[i] = Math.round(image.data[i] * factor)
+    data[i + 1] = Math.round(image.data[i + 1] * factor)
+    data[i + 2] = Math.round(image.data[i + 2] * factor)
+    data[i + 3] = 255
+  }
+  return { width: image.width, height: image.height, data }
+}
+
+test('Turbo-Erkennung liefert die vier Ecken für den Guide', () => {
+  const frame = sampleFrame()
+  const tiles = encodeTurboTiles(encodeFrame(frame))
+  const image = renderAxisAligned(tiles, 8)
+  const detection = detectTurbo(image)
+  expect(detection.frame).not.toBeNull()
+  expect(detection.corners).not.toBeNull()
+  expect(detection.markerCount).toBe(4)
+  const { tl, tr, bl, br } = detection.corners!
+  expect(Math.abs(tl.x - 16)).toBeLessThan(3)
+  expect(Math.abs(tl.y - 16)).toBeLessThan(3)
+  expect(Math.abs(tr.x - 720)).toBeLessThan(3)
+  expect(Math.abs(tr.y - 16)).toBeLessThan(3)
+  expect(Math.abs(bl.x - 16)).toBeLessThan(3)
+  expect(Math.abs(bl.y - 720)).toBeLessThan(3)
+  expect(Math.abs(br.x - 720)).toBeLessThan(3)
+  expect(Math.abs(br.y - 720)).toBeLessThan(3)
+})
+
+test('Guide-Ecken bleiben erhalten, wenn die Daten noch nicht lesbar sind', () => {
+  const frame = sampleFrame()
+  const tiles = encodeTurboTiles(encodeFrame(frame))
+  const idx = (TURBO_CODE_OFFSET + TURBO_DATA_ROW0) * TURBO_GRID + TURBO_CODE_OFFSET + TURBO_DATA_COL0
+  tiles[idx] = (tiles[idx] + 1) % 4
+  const image = renderAxisAligned(tiles, 8)
+  const detection = detectTurbo(image)
+  expect(detection.frame).toBeNull()
+  expect(detection.corners).not.toBeNull()
+  expect(detection.markerCount).toBe(4)
+  expect(decodeTurboFromImageData(image)).toBeNull()
+})
+
+test('Auch ein dunkleres Kamerabild wird erkannt', () => {
+  const frame = sampleFrame()
+  const tiles = encodeTurboTiles(encodeFrame(frame))
+  const image = dimImage(renderAxisAligned(tiles, 8), 0.42)
+  const detection = detectTurbo(image)
+  expect(detection.corners).not.toBeNull()
+  expect(detection.frame).not.toBeNull()
+  expect([...detection.frame!.payload]).toEqual([...frame.payload])
 })
 
 test('Homographie bildet die Ecken richtig ab', () => {

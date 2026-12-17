@@ -101,9 +101,25 @@ export function turboTilesToRgba(tiles: Uint8Array): RgbaImage {
   return { width: TURBO_GRID, height: TURBO_GRID, data }
 }
 
-interface Point {
+export interface Point {
   x: number
   y: number
+}
+
+export interface TurboCorners {
+  tl: Point
+  tr: Point
+  bl: Point
+  br: Point
+}
+
+export interface TurboDetection {
+  /** Fertig geprüfter Rahmen oder null, wenn die Daten (noch) nicht lesbar sind. */
+  frame: Frame | null
+  /** Die vier erkannten Eckmarkierungen im Bild, auch wenn der Rahmen noch nicht lesbar ist. */
+  corners: TurboCorners | null
+  /** Anzahl der gefundenen Markierungen (0 bis 4). */
+  markerCount: number
 }
 
 function solveLinearSystem(matrix: number[][]): number[] | null {
@@ -155,8 +171,11 @@ function mapPoint(h: number[], x: number, y: number): Point | null {
   }
 }
 
-function isMarkerPixel(r: number, g: number, b: number): boolean {
-  return r > 110 && b > 110 && g < 0.78 * Math.min(r, b) && r + b - 2 * g > 70
+function isMarkerPixel(r: number, g: number, b: number, relaxed = false): boolean {
+  if (relaxed) {
+    return r > 70 && b > 70 && g < 0.92 * Math.min(r, b) && r + b - 2 * g > 32
+  }
+  return r > 105 && b > 105 && g < 0.8 * Math.min(r, b) && r + b - 2 * g > 62
 }
 
 interface Component {
@@ -165,13 +184,13 @@ interface Component {
   sumY: number
 }
 
-function findMarkerComponents(image: RgbaImage): Component[] {
+function findMarkerComponents(image: RgbaImage, relaxed = false): Component[] {
   const { width, height, data } = image
   const mask = new Uint8Array(width * height)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4
-      if (isMarkerPixel(data[i], data[i + 1], data[i + 2])) mask[y * width + x] = 1
+      if (isMarkerPixel(data[i], data[i + 1], data[i + 2], relaxed)) mask[y * width + x] = 1
     }
   }
   const components: Component[] = []
@@ -184,6 +203,10 @@ function findMarkerComponents(image: RgbaImage): Component[] {
     let area = 0
     let sumX = 0
     let sumY = 0
+    let minX = width
+    let maxX = -1
+    let minY = height
+    let maxY = -1
     while (stack.length) {
       const idx = stack.pop()!
       const x = idx % width
@@ -191,6 +214,10 @@ function findMarkerComponents(image: RgbaImage): Component[] {
       area++
       sumX += x
       sumY += y
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
       if (x > 0 && mask[idx - 1] === 1) {
         mask[idx - 1] = 0
         stack.push(idx - 1)
@@ -208,7 +235,14 @@ function findMarkerComponents(image: RgbaImage): Component[] {
         stack.push(idx + width)
       }
     }
-    if (area >= 8) components.push({ area, sumX, sumY })
+    if (area < 6) continue
+    const boxWidth = maxX - minX + 1
+    const boxHeight = maxY - minY + 1
+    const aspect = boxWidth / boxHeight
+    const fill = area / (boxWidth * boxHeight)
+    // Echte Markierungen sind kompakte, fast quadratische Flächen. Das filtert Linien und Muster.
+    if (aspect < 0.3 || aspect > 3.3 || fill < 0.22) continue
+    components.push({ area, sumX, sumY })
   }
   components.sort((a, b) => b.area - a.area)
   return components
@@ -239,19 +273,58 @@ function sampleRgb(image: RgbaImage, h: number[], x: number, y: number, radius: 
   return [r / count, g / count, b / count]
 }
 
-/** Liest einen Licht-Turbo-Rahmen aus einem Kamerabild. */
-export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
-  const components = findMarkerComponents(image)
-  if (components.length < 4) return null
+function quadArea(corners: TurboCorners): number {
+  const points = [corners.tl, corners.tr, corners.br, corners.bl]
+  let sum = 0
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]
+    const b = points[(i + 1) % points.length]
+    sum += a.x * b.y - b.x * a.y
+  }
+  return Math.abs(sum) / 2
+}
+
+function plausibleFrame(corners: TurboCorners, imageWidth: number, imageHeight: number): boolean {
+  const points = [corners.tl, corners.tr, corners.br, corners.bl]
+  const sides: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const a = points[i]
+    const b = points[(i + 1) % 4]
+    sides.push(Math.hypot(b.x - a.x, b.y - a.y))
+  }
+  const minSide = Math.min(...sides)
+  const maxSide = Math.max(...sides)
+  if (minSide < 5 || maxSide / minSide > 9) return false
+  return quadArea(corners) > imageWidth * imageHeight * 0.0012
+}
+
+/**
+ * Sucht den Turbo-Rahmen im Kamerabild.
+ * Liefert auch dann die vier Ecken, wenn die Markierungen gefunden wurden,
+ * die Daten aber noch nicht lesbar sind. So kann der Guide den Rahmen zeigen.
+ */
+export function detectTurbo(image: RgbaImage): TurboDetection {
+  let components = findMarkerComponents(image, false)
+  if (components.length < 4) {
+    const relaxed = findMarkerComponents(image, true)
+    if (relaxed.length > components.length) components = relaxed
+  }
+  if (components.length < 4) return { frame: null, corners: null, markerCount: components.length }
+
   const top = components.slice(0, 4)
-  if (top[0].area > top[3].area * 8) return null
+  if (top[0].area > top[3].area * 10) return { frame: null, corners: null, markerCount: 4 }
   const points = top.map((c) => ({ x: c.sumX / c.area, y: c.sumY / c.area }))
 
   const tl = points.reduce((a, b) => (a.x + a.y <= b.x + b.y ? a : b))
   const br = points.reduce((a, b) => (a.x + a.y >= b.x + b.y ? a : b))
   const tr = points.reduce((a, b) => (a.x - a.y >= b.x - b.y ? a : b))
   const bl = points.reduce((a, b) => (a.x - a.y <= b.x - b.y ? a : b))
-  if (new Set([tl, tr, bl, br]).size !== 4) return null
+  if (new Set([tl, tr, bl, br]).size !== 4) return { frame: null, corners: null, markerCount: 4 }
+
+  const corners: TurboCorners = { tl, tr, bl, br }
+  if (!plausibleFrame(corners, image.width, image.height)) {
+    return { frame: null, corners: null, markerCount: 4 }
+  }
 
   const h = solveHomography(
     [
@@ -262,7 +335,7 @@ export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
     ],
     [tl, tr, bl, br],
   )
-  if (!h) return null
+  if (!h) return { frame: null, corners: null, markerCount: 4 }
 
   // Farbfelder aus demselben Bild lesen. So gleicht der Decoder Licht und Kamera aus.
   const palette: Array<[number, number, number]> = []
@@ -274,12 +347,15 @@ export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
       TURBO_CODE_OFFSET + TURBO_PALETTE_ROW + 1,
       2,
     )
-    if (!sample) return null
+    if (!sample) return { frame: null, corners: null, markerCount: 4 }
     palette.push(sample)
   }
   const paletteDistance = (a: [number, number, number], b: [number, number, number]) =>
     (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
-  if (paletteDistance(palette[0], palette[1]) < 2500) return null
+  // Erst wenn Schwarz und Weiß im Raster klar getrennt sind, ist es ein Turbo-Rahmen.
+  if (paletteDistance(palette[0], palette[1]) < 2500) {
+    return { frame: null, corners: null, markerCount: 4 }
+  }
 
   const bytes = new Uint8Array(TURBO_MAX_BYTES)
   for (let i = 0; i < TURBO_DATA_ROWS * TURBO_DATA_COLS; i++) {
@@ -292,7 +368,7 @@ export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
       TURBO_CODE_OFFSET + TURBO_DATA_ROW0 + row + 0.5,
       1,
     )
-    if (!sample) return null
+    if (!sample) return { frame: null, corners, markerCount: 4 }
     let best = 0
     let bestDistance = Infinity
     for (let k = 0; k < 4; k++) {
@@ -307,5 +383,10 @@ export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
     bytes[byteIndex] |= best << shift
   }
 
-  return decodeFrame(bytes)
+  return { frame: decodeFrame(bytes), corners, markerCount: 4 }
+}
+
+/** Liest einen Licht-Turbo-Rahmen aus einem Kamerabild. */
+export function decodeTurboFromImageData(image: RgbaImage): Frame | null {
+  return detectTurbo(image).frame
 }
