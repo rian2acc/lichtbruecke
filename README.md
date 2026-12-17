@@ -1,33 +1,191 @@
-# Command-line tool
+# Lichtbrücke
 
-A minimal TypeScript command-line tool running on Bun. It uses Bun and Node's
-built-in APIs, with no runtime dependencies, credentials or external services.
+Offline-Datentransfer zwischen Handys und PC. Über Licht, ASCII, Farbkacheln oder lokales WLAN. Ohne Konto, ohne Cloud, ohne Internet.
 
-## Run it
+- **Web-App (GitHub Pages):** https://rian2acc.github.io/lichtbruecke/
+- **Repository:** https://github.com/rian2acc/lichtbruecke
+- **PC-Terminal:** Bun + TypeScript
+
+## Was die App kann
+
+Die Web-App läuft auf Handys und PCs. Sie wird einmal geladen und ist danach offline nutzbar (installierbare PWA mit Service Worker).
+
+Auf dem Startbildschirm wählt man:
+
+- **Senden** oder **Empfangen**
+- **Licht**, **Turbo** oder **Funkbrücke**
+
+### Licht
+
+Der Sender zeigt eine Folge von QR-Codes. Der Empfänger liest sie mit der Kamera. Jeder Rahmen hat eine Nummer und eine Prüfsumme. Fehlende Rahmen werden einfach erneut gesendet, weil die Folge ständig wiederholt wird.
+
+- Geeignet für Text und kleine bis mittlere Dateien.
+- Grenze in der App: 6 MB.
+- Ungefähre Rate: 3 KB/s (400 Bytes pro Rahmen, 8 Rahmen pro Sekunde).
+- Funktioniert komplett ohne Netzwerk.
+
+Das PC-Terminal zeigt dieselben QR-Rahmen als Text im Terminal:
+
+- `--ascii`: reines ASCII-Raster aus `##` und Leerzeichen. Braucht ein hohes Terminal (mindestens etwa 30 Zeilen, für sinnvolle Datenmengen eher 50–60).
+- `--blocks`: farbige Halbblöcke. Dichter und passt auch in ein 80×24-Terminal.
+- Ohne Angabe wählt das Terminal automatisch ASCII, wenn es passt, sonst Blöcke.
+
+### Turbo
+
+Ein eigenes Raster aus 92×92 Kacheln. Vier Magenta-Markierungen in den Ecken zeigen der Kamera das Raster. Die Kamera rechnet die Perspektive heraus und liest 5.184 Datenkacheln. Jede Kachel trägt 2 Bit über vier Farben: Schwarz, Weiß, Rot und Cyan. Vier Farbfelder im Bild dienen als Referenz, damit Licht und Kamerafarbe ausgeglichen werden.
+
+- Grenze in der App: 16 MB.
+- Ungefähre Rate: 12 KB/s (1.200 Bytes pro Rahmen, 10 Rahmen pro Sekunde).
+- Zusätzlich zum Live-Scannen kann der Empfänger ein **Zeitlupen-Video** vom sendenden Bildschirm laden. Die App spielt das Video ab und liest es Frame für Frame aus.
+- Funktioniert komplett ohne Netzwerk.
+
+### Funkbrücke
+
+Für große Dateien. Der optische Code ist nur der Startschlüssel. Danach laufen die Daten direkt zwischen den Geräten.
+
+**Zwei Handys:**
+
+1. Beide Handys sind im gleichen WLAN oder Hotspot. Kein Internet nötig.
+2. Handy A: Senden → Funkbrücke → Datei wählen → Verbindungscode zeigen.
+3. Handy B: Empfangen → Funkbrücke → Verbindungscode scannen.
+4. Handy B zeigt einen Antwortcode. Handy A scannt ihn.
+5. Die Browser bauen eine direkte, verschlüsselte WebRTC-Verbindung auf. Die Datei läuft in 16-KB-Stücken mit Prüfsumme und Bestätigung.
+
+Es gibt keinen Server und kein Konto. Der Verbindungsaufbau nutzt nur lokale Netzwerkadressen. Wenn kein gemeinsames WLAN oder Hotspot verfügbar ist, fällt man auf Licht oder Turbo zurück.
+
+**PC-Terminal → Handy und zurück:**
+
+```sh
+lichtbruecke funk <datei>
+```
+
+Das Terminal startet einen lokalen Server und zeigt einen QR-Code mit der Adresse. Die Handy-App scannt ihn im Modus Funkbrücke → Empfangen und öffnet die lokale Seite. Dort kann man die Datei herunterladen oder eine Datei an den PC senden. Dateien vom Handy landen im Ordner `received/`.
+
+## PC-Terminal installieren und starten
+
+Voraussetzungen: [Bun](https://bun.sh) und ein modernes Terminal.
 
 ```sh
 bun install
-bun run start
-bun run start --name Freebuff
-bun run start --help
+bun run start -- --help
 ```
 
-`bun run start` prints `Hello, world!`. Edit `src/index.ts` to build your
-tool; add options to `parseArgs` and replace the greeting with your logic.
-`bun run dev` also runs the CLI once. There is no web server or browser preview:
-show the command and its terminal output when demonstrating this template.
-Do not start a server or register a website preview for it.
-
-## Check and build
+Beispiele:
 
 ```sh
-bun test
-bun run typecheck
-bun run build
-bun dist/index.js --name Freebuff
+# Datei als ASCII-QR-Folge zeigen (automatischer Stil)
+bun run start -- send foto.jpg
+
+# Reines ASCII erzwingen
+bun run start -- send foto.jpg --ascii --fps 6
+
+# Blockmodus erzwingen (für kleinere Terminals)
+bun run start -- send foto.jpg --blocks
+
+# Kurze Nachricht senden
+bun run start -- send --text "Hallo vom PC"
+
+# Nur den ersten Rahmen ausgeben und beenden
+bun run start -- send foto.jpg --once
+
+# Lokale Funkbrücke für große Dateien
+bun run start -- funk video.mp4
+
+# Funkbrücke mit festem Port und Empfangsordner
+bun run start -- funk video.mp4 --port 8787 --out received
 ```
 
-`tests/cli.test.ts` exercises the actual CLI, including help and invalid input.
-The build bundles the CLI into `dist/index.js`, which still runs on Bun.
+Optionen für `send`:
 
-This template is a terminal application. It does not deploy to Freebuff Sites.
+- `--ascii` / `--blocks`: Darstellung im Terminal
+- `--fps N`: 1–20 Bilder pro Sekunde (Standard 8)
+- `--once`: nur den ersten Rahmen ausgeben
+- `--text "..."`: Nachricht statt Datei senden
+
+Optionen für `funk`:
+
+- `--port N`: Port (Standard 8787)
+- `--out DIR`: Zielordner für Uploads vom Handy (Standard `received`)
+- `--host IP`: lokale Adresse, die im QR-Code erscheint
+- `--no-qr`: keinen QR-Code im Terminal zeigen
+
+Im Terminal beendet man den Sendemodus mit `Strg+C`.
+
+## Handy-App installieren
+
+1. https://rian2acc.github.io/lichtbruecke/ im Browser öffnen.
+2. Einmal laden, damit der Service Worker alle Dateien speichert.
+3. Optional zum Startbildschirm hinzufügen:
+   - Android/Chrome: Menü → „App installieren“ oder „Zum Startbildschirm hinzufügen“.
+   - iPhone/Safari: Teilen → „Zum Home-Bildschirm“.
+4. Danach funktioniert die Seite offline. Die Kamera braucht HTTPS; GitHub Pages liefert HTTPS.
+
+## Entwicklung
+
+```sh
+bun install
+bun test          # 25 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
+bun run typecheck
+bun run build     # Terminal-Bundle nach dist/ und Web-App nach docs/
+bun run dev:web   # Web-App bauen und auf http://0.0.0.0:3000 ausliefern
+```
+
+Die Web-App wird nach `docs/` gebaut. GitHub Actions (`.github/workflows/pages.yml`) baut sie bei jedem Push auf `main` und veröffentlicht sie über GitHub Pages. Schriften und Icons werden beim Build aus den npm-Paketen bzw. per Skript erzeugt; im Repository liegen nur Quelltext und Konfiguration.
+
+Nach Änderungen an der Web-App lokal:
+
+```sh
+bun run build:web
+```
+
+Dabei die Cache-Version in `web/sw.js` erhöhen, damit installierte Geräte die neuen Dateien laden.
+
+## Aufbau
+
+```
+src/core/        Gemeinsamer Kern
+  crc32.ts       Prüfsummen
+  base45.ts      Kompakte Textkodierung für QR-Alphanumeric
+  protocol.ts    Rahmenformat, Metadaten, FrameCollector
+  qr.ts          QR-Matrix erzeugen und Rahmen als QR-Text kodieren
+  turbo.ts       Farbkacheln kodieren und aus Kamerabildern lesen
+src/cli/         PC-Terminal
+  terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
+  server.ts      Lokale Funkbrücke für PC ↔ Handy
+src/index.ts     CLI-Einstieg
+web/             Handy-Web-App (PWA)
+  app.ts         Oberfläche und Abläufe
+  scanner.ts     Kamera, QR-Scanner (jsQR), Turbo-Decoder
+  webrtc.ts      Funkbrücke zwischen zwei Browsern
+  render.ts      QR und Farbkacheln auf Canvas zeichnen
+  sw.js          Offline-Cache
+  manifest.json  PWA-Manifest
+docs/            Build-Ergebnis für GitHub Pages (nicht im Repo)
+.github/         GitHub-Actions-Workflow für Pages
+tests/           Tests
+scripts/         Build, lokaler Webserver, Icons
+```
+
+## Protokoll in Kurzform
+
+- Jeder Rahmen beginnt mit `LB` und Version `1`.
+- Danach folgen Typ, Transfer-ID, Sequenznummer, Gesamtzahl, Länge, Nutzdaten und CRC32.
+- Für QR wird der Rahmen mit Base45 kodiert und mit `LB1:` davor als QR-Alphanumeric-Text gespeichert.
+- Der erste Rahmen enthält kompakte Binär-Metadaten: Art, Name, Typ, Größe, CRC32 der ganzen Datei, Blockgröße und Anzahl der Datenrahmen.
+- Der Empfänger sammelt Rahmen in beliebiger Reihenfolge. Wenn alle da sind, prüft er Größe und CRC32 und setzt die Datei zusammen.
+- Turbo nutzt dasselbe Rahmenformat, packt die Bytes aber als 2-Bit-Farbkacheln in ein 92×92-Raster.
+- Die Funkbrücke nutzt dasselbe Rahmenformat für den Verbindungscode (komprimiertes SDP mit deflate-raw) und danach einen WebRTC-DataChannel für die Datei.
+
+## Grenzen und offene Punkte
+
+- **Echte Kameras:** Die QR- und Turbo-Erkennung ist mit gerenderten Bildern, schräger Perspektive und einem aufgezeichneten WebM-Video getestet. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Helligkeit, Fokus, Bildschirmflimmern und Kamerawinkel beeinflussen die Erkennung.
+- **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
+- **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
+- **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
+- **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht keine Mikrofonrechte.
+- **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echte Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
+- **Reines ASCII:** Braucht ein hohes Terminal. Für kleine Terminals gibt es den Blockmodus.
+
+## Lizenz
+
+MIT

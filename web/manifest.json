@@ -1,0 +1,28 @@
+{
+  "name": "Lichtbrücke",
+  "short_name": "Lichtbrücke",
+  "description": "Dateien offline zwischen Handys und PC übertragen: über Licht, ASCII, Farbkacheln oder lokales WLAN.",
+  "lang": "de",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#EDF2F4",
+  "theme_color": "#EDF2F4",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
