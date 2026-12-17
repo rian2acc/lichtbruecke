@@ -1,0 +1,140 @@
+import type { FrameCollector } from '../src/core/protocol'
+import type { TurboGuide } from './guide'
+import type { CameraScanner } from './scanner'
+import type { ReceivedFile } from './webrtc'
+
+export type Role = 'send' | 'receive'
+export type Mode = 'light' | 'turbo' | 'funk'
+export type View =
+  | 'home'
+  | 'send-ready'
+  | 'send-stage'
+  | 'receive-scan'
+  | 'receive-done'
+  | 'funk-send-offer'
+  | 'funk-send-scan'
+  | 'funk-send-transfer'
+  | 'funk-send-done'
+  | 'funk-receive-scan'
+  | 'funk-receive-answer'
+  | 'funk-receive-transfer'
+  | 'funk-receive-done'
+  | 'funk-pc-link'
+
+export interface FunkState {
+  pc: RTCPeerConnection | null
+  dc: RTCDataChannel | null
+  collector: FrameCollector | null
+  offerFrames: Uint8Array[] | null
+  answerFrames: Uint8Array[] | null
+  preparing: boolean
+  transferStarted: boolean
+  error: string | null
+  receivePromise: Promise<ReceivedFile> | null
+}
+
+export interface AppState {
+  role: Role
+  mode: Mode
+  view: View
+  file: File | null
+  received: ReceivedFile | null
+  error: string | null
+  notice: string | null
+  frames: Uint8Array[] | null
+  frameTotal: number
+  fps: number
+  paused: boolean
+  collector: FrameCollector | null
+  receivedFrames: number
+  totalFrames: number
+  funk: FunkState
+  pcUrl: string | null
+  transferProgress: number
+  transferTotal: number
+  transferStatus: string
+  stopStage: (() => void) | null
+  stopSignal: (() => void) | null
+  stopVideo: (() => void) | null
+  scanner: CameraScanner | null
+  guide: TurboGuide | null
+  wakeLock: WakeLockSentinel | null
+}
+
+export const LIGHT_CHUNK = 400
+export const LIGHT_MAX = 6 * 1024 * 1024
+export const TURBO_MAX = 16 * 1024 * 1024
+export const LIGHT_FPS = [4, 8, 12]
+export const TURBO_FPS = [6, 10, 14]
+export const SIGNAL_FPS = 6
+
+export function emptyFunk(): FunkState {
+  return {
+    pc: null,
+    dc: null,
+    collector: null,
+    offerFrames: null,
+    answerFrames: null,
+    preparing: false,
+    transferStarted: false,
+    error: null,
+    receivePromise: null,
+  }
+}
+
+export const state: AppState = {
+  role: 'send',
+  mode: 'light',
+  view: 'home',
+  file: null,
+  received: null,
+  error: null,
+  notice: null,
+  frames: null,
+  frameTotal: 0,
+  fps: 8,
+  paused: false,
+  collector: null,
+  receivedFrames: 0,
+  totalFrames: 0,
+  funk: emptyFunk(),
+  pcUrl: null,
+  transferProgress: 0,
+  transferTotal: 0,
+  transferStatus: '',
+  stopStage: null,
+  stopSignal: null,
+  stopVideo: null,
+  scanner: null,
+  guide: null,
+  wakeLock: null,
+}
+
+export const app = document.getElementById('app') as HTMLDivElement
+
+export function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function $(id: string): HTMLElement | null {
+  return document.getElementById(id)
+}
+
+export function modeLabel(mode: Mode = state.mode): string {
+  if (mode === 'light') return 'Licht'
+  if (mode === 'turbo') return 'Turbo'
+  return 'Funkbrücke'
+}
+
+export function modeLimit(mode: Mode): number {
+  return mode === 'turbo' ? TURBO_MAX : LIGHT_MAX
+}
+
+export function modeRate(mode: Mode): number {
+  return mode === 'turbo' ? 1200 * 10 : LIGHT_CHUNK * 8
+}

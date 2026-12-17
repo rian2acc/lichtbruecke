@@ -155,7 +155,9 @@ src/cli/         PC-Terminal
   server.ts      Lokale Funkbrücke für PC ↔ Handy
 src/index.ts     CLI-Einstieg
 web/             Handy-Web-App (PWA)
-  app.ts         Oberfläche und Abläufe
+  app.ts         Abläufe und Ereignisse
+  state.ts       Gemeinsamer Zustand und Hilfsfunktionen
+  views.ts       HTML-Ansichten
   scanner.ts     Kamera, QR-Scanner (jsQR), Turbo-Decoder
   guide.ts       Animierter Turbo-Guide auf dem Empfänger
   webrtc.ts      Funkbrücke zwischen zwei Browsern
