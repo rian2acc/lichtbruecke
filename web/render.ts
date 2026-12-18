@@ -1,3 +1,4 @@
+import { PRISMA_GRID, prismaTilesToRgba } from '../src/core/prisma'
 import { makeQrMatrix, type QrMatrix } from '../src/core/qr'
 import { TURBO_GRID, turboTilesToRgba } from '../src/core/turbo'
 
@@ -56,4 +57,26 @@ export function renderTurboTilesToCanvas(canvas: HTMLCanvasElement, tiles: Uint8
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, target, target)
   ctx.drawImage(turboScratch, 0, 0, target, target)
+}
+
+let prismaScratch: HTMLCanvasElement | null = null
+
+export function renderPrismaTilesToCanvas(canvas: HTMLCanvasElement, tiles: Uint8Array, target = 1088): void {
+  if (!prismaScratch) {
+    prismaScratch = document.createElement('canvas')
+    prismaScratch.width = PRISMA_GRID
+    prismaScratch.height = PRISMA_GRID
+  }
+  const scratchCtx = prismaScratch.getContext('2d')
+  if (!scratchCtx) return
+  const rgba = prismaTilesToRgba(tiles)
+  scratchCtx.putImageData(new ImageData(rgba.data, PRISMA_GRID, PRISMA_GRID), 0, 0)
+  if (canvas.width !== target) canvas.width = target
+  if (canvas.height !== target) canvas.height = target
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.imageSmoothingEnabled = false
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, target, target)
+  ctx.drawImage(prismaScratch, 0, 0, target, target)
 }

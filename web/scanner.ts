@@ -1,16 +1,21 @@
 import jsQR from 'jsqr'
+import { detectPrisma, PRISMA_SCAN_SIDE } from '../src/core/prisma'
 import type { Frame } from '../src/core/protocol'
 import { detectTurbo, type TurboCorners } from '../src/core/turbo'
 
-export type ScanMode = 'qr' | 'turbo'
+export type ScanMode = 'qr' | 'turbo' | 'prisma'
 
 /** Die längere Bildseite wird auf höchstens so viele Pixel verkleinert. */
 const MAX_SCAN_SIDE = 1024
 
 /** Bildgröße für die Erkennung: scharf genug für große Codes, klein genug für flüssiges Lesen. */
-export function scanDimensions(videoWidth: number, videoHeight: number): { width: number; height: number } {
+export function scanDimensions(
+  videoWidth: number,
+  videoHeight: number,
+  maxSide = MAX_SCAN_SIDE,
+): { width: number; height: number } {
   const longest = Math.max(videoWidth, videoHeight)
-  const scale = Math.min(1, MAX_SCAN_SIDE / longest)
+  const scale = Math.min(1, maxSide / longest)
   return {
     width: Math.max(1, Math.round(videoWidth * scale)),
     height: Math.max(1, Math.round(videoHeight * scale)),
@@ -75,13 +80,15 @@ export class CameraScanner {
       throw new Error('Dieser Browser erlaubt keinen Kamerazugriff. Öffne die Seite über HTTPS.')
     }
     let stream: MediaStream
+    // Prisma braucht für das dichte Raster mehr Pixel als QR und Turbo.
+    const highResolution = this.mode === 'prisma'
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: highResolution ? 1920 : 1280 },
+          height: { ideal: highResolution ? 1080 : 720 },
           frameRate: { ideal: 30 },
         },
       })
@@ -147,7 +154,8 @@ export class CameraScanner {
     this.lastDecode = now
     const video = this.video
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
-    const { width, height } = scanDimensions(video.videoWidth, video.videoHeight)
+    const scanSide = this.mode === 'prisma' ? PRISMA_SCAN_SIDE : MAX_SCAN_SIDE
+    const { width, height } = scanDimensions(video.videoWidth, video.videoHeight, scanSide)
     if (this.canvas.width !== width) this.canvas.width = width
     if (this.canvas.height !== height) this.canvas.height = height
     const ctx = this.ctx ?? (this.ctx = this.canvas.getContext('2d', { willReadFrequently: true }))
@@ -169,7 +177,7 @@ export class CameraScanner {
       }
     } else {
       try {
-        const detection = detectTurbo(image)
+        const detection = this.mode === 'prisma' ? detectPrisma(image) : detectTurbo(image)
         this.onTurboGuide?.({
           corners: detection.corners,
           frameOk: detection.frame !== null,

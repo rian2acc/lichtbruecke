@@ -34,7 +34,7 @@ function unit(from: Pt, to: Pt): Pt {
 }
 
 /**
- * Animierter Guide für den Turbo-Empfänger.
+ * Animierter Guide für den Turbo- und Prisma-Empfänger.
  * Er folgt den erkannten Eckmarkierungen und zeigt den Zustand als Pille an.
  */
 export class TurboGuide {

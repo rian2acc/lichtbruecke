@@ -1,3 +1,4 @@
+import { PRISMA_CHUNK_SIZE } from '../src/core/prisma'
 import type { FrameCollector, ScheduledFrame } from '../src/core/protocol'
 import { TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import type { TurboGuide } from './guide'
@@ -5,7 +6,7 @@ import type { CameraScanner } from './scanner'
 import type { ReceivedFile } from './webrtc'
 
 export type Role = 'send' | 'receive'
-export type Mode = 'light' | 'turbo' | 'funk'
+export type Mode = 'light' | 'turbo' | 'prisma' | 'funk'
 export type View =
   | 'home'
   | 'send-ready'
@@ -65,8 +66,10 @@ export interface AppState {
 export const LIGHT_CHUNK = 500
 export const LIGHT_MAX = 6 * 1024 * 1024
 export const TURBO_MAX = 16 * 1024 * 1024
+export const PRISMA_MAX = 24 * 1024 * 1024
 export const LIGHT_FPS = [4, 8, 12]
 export const TURBO_FPS = [8, 12, 16]
+export const PRISMA_FPS = [10, 15, 20]
 export const SIGNAL_FPS = 8
 
 export function emptyFunk(): FunkState {
@@ -129,13 +132,18 @@ export function $(id: string): HTMLElement | null {
 export function modeLabel(mode: Mode = state.mode): string {
   if (mode === 'light') return 'Licht'
   if (mode === 'turbo') return 'Turbo'
+  if (mode === 'prisma') return 'Prisma'
   return 'Funkbrücke'
 }
 
 export function modeLimit(mode: Mode): number {
-  return mode === 'turbo' ? TURBO_MAX : LIGHT_MAX
+  if (mode === 'turbo') return TURBO_MAX
+  if (mode === 'prisma') return PRISMA_MAX
+  return LIGHT_MAX
 }
 
 export function modeRate(mode: Mode): number {
-  return mode === 'turbo' ? TURBO_CHUNK_SIZE * 12 : LIGHT_CHUNK * 8
+  if (mode === 'turbo') return TURBO_CHUNK_SIZE * 12
+  if (mode === 'prisma') return PRISMA_CHUNK_SIZE * 15
+  return LIGHT_CHUNK * 8
 }
