@@ -11,6 +11,7 @@ import {
 } from '../src/core/protocol'
 import { detectPrisma, encodePrismaTiles, PRISMA_CHUNK_SIZE, PRISMA_SCAN_SIDE } from '../src/core/prisma'
 import { makeQrMatrix } from '../src/core/qr'
+import { SOUND_CHUNK_SIZE } from '../src/core/sound'
 import { detectTurbo, encodeTurboTiles, TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import { TurboGuide } from './guide'
 import { renderPrismaTilesToCanvas, renderQrMatrixToCanvas, renderTurboTilesToCanvas } from './render'
@@ -27,6 +28,7 @@ import {
   type Mode,
   type Role,
 } from './state'
+import { closeToneContext, createToneContext, startToneCapture, startTonePlayback, type ToneHandle } from './tone'
 import { viewHtml } from './views'
 import {
   acceptAnswer,
@@ -81,10 +83,31 @@ function resetFunk(): void {
   state.funk = emptyFunk()
 }
 
+// ---------- Ton ----------
+
+let toneHandle: ToneHandle | null = null
+let toneContext: AudioContext | null = null
+
+function stopTone(): void {
+  toneHandle?.stop()
+  toneHandle = null
+  if (toneContext) {
+    closeToneContext(toneContext)
+    toneContext = null
+  }
+}
+
+function takeToneContext(): AudioContext | null {
+  const ctx = toneContext
+  toneContext = null
+  return ctx
+}
+
 function cleanupAll(): void {
   stopStageLoop()
   stopSignalLoop()
   stopCamera()
+  stopTone()
   resetFunk()
 }
 
@@ -152,6 +175,7 @@ function handleFileSelected(file: File | undefined | null): void {
   if (!file) return
   stopStageLoop()
   stopCamera()
+  stopTone()
   resetFunk()
   state.file = file
   state.error = null
@@ -193,6 +217,136 @@ async function startOpticalSend(): Promise<void> {
   } catch (error) {
     state.error = error instanceof Error ? error.message : 'Die Datei konnte nicht vorbereitet werden.'
     render()
+  }
+}
+
+// ---------- Senden und Empfangen: Ton ----------
+
+async function startToneSend(): Promise<void> {
+  const file = state.file
+  if (!file) return
+  if (file.size > modeLimit('ton')) {
+    state.error = 'Diese Datei ist zu groß für Ton. Nimm die Funkbrücke.'
+    render()
+    return
+  }
+  stopStageLoop()
+  stopCamera()
+  stopTone()
+  resetFunk()
+  state.error = null
+  state.notice = null
+  // Direkt im Klick anlegen: Browser erlauben Ton erst nach einer Eingabe.
+  toneContext = createToneContext()
+  try {
+    const data = new Uint8Array(await file.arrayBuffer())
+    const transfer = createTransferFrames(data, {
+      name: file.name,
+      mime: file.type || 'application/octet-stream',
+      chunkSize: SOUND_CHUNK_SIZE,
+    })
+    state.frames = buildFrameSchedule(transfer)
+    state.frameTotal = transfer.total
+    state.paused = false
+    state.view = 'ton-send'
+    render()
+  } catch (error) {
+    stopTone()
+    state.error = error instanceof Error ? error.message : 'Die Datei konnte nicht vorbereitet werden.'
+    state.view = 'send-ready'
+    render()
+  }
+}
+
+function updateToneSendProgress(info: { dataIndex: number | null; cycle: number }): void {
+  if (state.view !== 'ton-send') return
+  const frameEl = $('tone-frame')
+  const bar = $('tone-bar')
+  const status = $('tone-status')
+  if (info.dataIndex === null) {
+    if (frameEl) frameEl.textContent = 'Startrahmen'
+  } else {
+    const total = state.frameTotal
+    if (frameEl) frameEl.textContent = `Rahmen ${info.dataIndex + 1} / ${total}`
+    if (bar) bar.style.width = `${((info.dataIndex + 1) / total) * 100}%`
+  }
+  if (status) {
+    status.textContent =
+      info.cycle <= 1
+        ? 'Der Ton läuft. Lass ihn laufen, bis Handy B fertig ist.'
+        : `Runde ${info.cycle}: Alle Rahmen laufen noch einmal. Beende den Ton, sobald Handy B fertig ist.`
+  }
+}
+
+async function startTonePlaybackStage(): Promise<void> {
+  const frames = state.frames
+  if (!frames || !frames.length) return
+  try {
+    const handle = await startTonePlayback({
+      frames,
+      speed: state.toneSpeed,
+      context: takeToneContext(),
+      onProgress: updateToneSendProgress,
+    })
+    if (state.view !== 'ton-send') {
+      handle.stop()
+      return
+    }
+    toneHandle?.stop()
+    toneHandle = handle
+    requestWakeLock()
+    if (state.paused) handle.pause()
+  } catch (error) {
+    stopTone()
+    state.error = error instanceof Error ? error.message : 'Der Ton konnte nicht starten.'
+    state.view = 'send-ready'
+    render()
+  }
+}
+
+function startToneReceive(): void {
+  cleanupAll()
+  state.collector = new FrameCollector()
+  state.receivedFrames = 0
+  state.totalFrames = 0
+  state.received = null
+  state.error = null
+  state.notice = null
+  // Direkt im Klick anlegen, damit der Browser den Ton freigibt.
+  toneContext = createToneContext()
+  state.view = 'ton-receive'
+  render()
+}
+
+function showToneReceiveError(message: string): void {
+  setCameraBadge('Mikrofon nicht verfügbar', true)
+  setScanNote(message)
+  const flow = app.querySelector('.flow')
+  const listen = app.querySelector('.tone-listen')
+  if (!flow || !listen || flow.querySelector('.banner.error')) return
+  const box = document.createElement('div')
+  box.className = 'banner error'
+  box.setAttribute('role', 'alert')
+  box.textContent = message
+  flow.insertBefore(box, listen)
+}
+
+async function startToneListening(): Promise<void> {
+  try {
+    const handle = await startToneCapture({
+      context: takeToneContext(),
+      onFrame: (frame) => handleIncomingFrame(frame),
+      onReady: () => setCameraBadge('Mikrofon aktiv'),
+    })
+    if (state.view !== 'ton-receive') {
+      handle.stop()
+      return
+    }
+    toneHandle = handle
+    requestWakeLock()
+  } catch (error) {
+    if (state.view !== 'ton-receive') return
+    showToneReceiveError(error instanceof Error ? error.message : 'Das Mikrofon konnte nicht geöffnet werden.')
   }
 }
 
@@ -254,6 +408,10 @@ function togglePause(): void {
   state.paused = !state.paused
   const button = $('pause-btn')
   if (button) button.textContent = state.paused ? 'Weiter' : 'Pause'
+  if (state.mode === 'ton' && toneHandle) {
+    if (state.paused) toneHandle.pause()
+    else toneHandle.resume()
+  }
 }
 
 function setStageFps(fps: number): void {
@@ -272,6 +430,10 @@ function requestFullscreen(): void {
 // ---------- Empfangen: Licht, Turbo und Prisma ----------
 
 function startReceiveScan(): void {
+  if (state.mode === 'ton') {
+    startToneReceive()
+    return
+  }
   cleanupAll()
   state.collector = new FrameCollector()
   state.receivedFrames = 0
@@ -362,7 +524,7 @@ function handleLightQr(text: string): void {
 }
 
 function handleIncomingFrame(frame: Frame): void {
-  if (state.view !== 'receive-scan') return
+  if (state.view !== 'receive-scan' && state.view !== 'ton-receive') return
   if (!state.collector) state.collector = new FrameCollector()
   const result = state.collector.addFrame(frame)
   if (result.status === 'ignored' || result.status === 'duplicate') return
@@ -388,7 +550,12 @@ function handleIncomingFrame(frame: Frame): void {
     }
     const file = new File([result.data as unknown as BlobPart], result.meta.name, { type: result.meta.mime })
     state.received = { file, name: result.meta.name, size: result.meta.size, mime: result.meta.mime }
-    stopCamera()
+    if (state.view === 'ton-receive') {
+      stopTone()
+      releaseWakeLock()
+    } else {
+      stopCamera()
+    }
     state.view = 'receive-done'
     render()
   }
@@ -927,6 +1094,7 @@ function bindView(): void {
           break
         case 'start-send':
           if (state.mode === 'funk') void startFunkSend()
+          else if (state.mode === 'ton') void startToneSend()
           else void startOpticalSend()
           break
         case 'pick-other': {
@@ -944,7 +1112,8 @@ function bindView(): void {
           requestFullscreen()
           break
         case 'reset-scan':
-          resetScan()
+          if (state.mode === 'ton' && state.view === 'ton-receive') startToneReceive()
+          else resetScan()
           break
         case 'save-file':
           saveReceived()
@@ -985,6 +1154,16 @@ function bindView(): void {
   })
   app.querySelectorAll<HTMLElement>('[data-fps]').forEach((element) => {
     element.addEventListener('click', () => setStageFps(Number(element.dataset.fps)))
+  })
+  app.querySelectorAll<HTMLElement>('[data-tone-speed]').forEach((element) => {
+    element.addEventListener('click', () => {
+      const speed = element.dataset.toneSpeed
+      if (speed !== 'fast' && speed !== 'safe') return
+      state.toneSpeed = speed
+      state.error = null
+      state.notice = null
+      render()
+    })
   })
 
   const fileInput = $('file-input') as HTMLInputElement | null
@@ -1041,6 +1220,12 @@ function afterRender(): void {
   switch (state.view) {
     case 'send-stage':
       startStageLoop()
+      break
+    case 'ton-send':
+      void startTonePlaybackStage()
+      break
+    case 'ton-receive':
+      void startToneListening()
       break
     case 'receive-scan':
       startReceiveScanner()
