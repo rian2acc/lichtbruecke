@@ -391,6 +391,7 @@ export class MorseDecoder {
   private prevT = 0
   private runStart = 0
   private gapHandled = false
+  private lastEdgeAt = 0
 
   private state: 'searching' | 'receiving' = 'searching'
   private unitMs = 0
@@ -429,6 +430,7 @@ export class MorseDecoder {
     this.prevT = 0
     this.runStart = 0
     this.gapHandled = false
+    this.lastEdgeAt = 0
     this.resetFrame()
     this.state = 'searching'
     this.searchRuns = []
@@ -479,7 +481,7 @@ export class MorseDecoder {
     const lit = this.gate(luma)
     if (lit === null) {
       this.prevT = timeMs
-      return null
+      return this.staleFrame(timeMs)
     }
     if (this.level === null) {
       this.level = lit
@@ -499,6 +501,7 @@ export class MorseDecoder {
       }
       this.level = lit
       this.runStart = transitionT
+      this.lastEdgeAt = transitionT
       this.prevT = timeMs
       event = this.handleRun(run)
       if (event) return event
@@ -520,7 +523,14 @@ export class MorseDecoder {
         return this.flushWordGap(true)
       }
     }
-    return null
+    return this.staleFrame(timeMs)
+  }
+
+  /** Bricht den Empfang ab, wenn lange kein Hell-Dunkel-Wechsel mehr kam. */
+  private staleFrame(timeMs: number): MorseDecoderEvent | null {
+    if (this.state !== 'receiving' || !this.unitMs) return null
+    if (timeMs - this.lastEdgeAt <= 18 * this.unitMs) return null
+    return this.fail('Der Takt ist abgerissen.')
   }
 
   private handleRun(run: MorseRun): MorseDecoderEvent | null {
@@ -547,7 +557,7 @@ export class MorseDecoder {
     if (run.on) {
       // Helle Zeit sammeln. Kurze Lücken durch Rauschen kommen gleich dazu.
       this.pendingOnMs += run.ms
-      if (this.pendingOnMs > 5.5 * this.unitMs) return this.fail('Der Rahmen ist abgerissen.')
+      if (this.pendingOnMs > 5.5 * this.unitMs) return this.fail('Der Takt ist abgerissen.')
       return null
     }
     return this.handleGap(run.ms)
@@ -558,7 +568,7 @@ export class MorseDecoder {
     const onMs = this.pendingOnMs
     this.pendingOnMs = 0
     const ratio = onMs / this.unitMs
-    if (ratio > 5.5) return this.fail('Der Rahmen ist abgerissen.')
+    if (ratio > 5.5) return this.fail('Der Takt ist abgerissen.')
     if (ratio < 0.22) return null // Kurzes Aufzucken durch Rauschen.
     this.elements += ratio < 2 ? '.' : '-'
     if (!CODE_PREFIXES.has(this.elements)) return this.fail('Unbekanntes Morsezeichen.')
