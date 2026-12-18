@@ -76,7 +76,7 @@ function homeHtml(): string {
         : state.mode === 'prisma'
           ? 'bis ca. 24 MB'
           : state.mode === 'ton'
-            ? 'bis ca. 4 MB'
+            ? 'bis 32 KB'
             : state.mode === 'morse'
               ? 'Texte &amp; bis 1 KB'
               : 'für große Dateien'
@@ -132,8 +132,8 @@ function homeHtml(): string {
         </button>
         <button class="mode-card ${state.mode === 'ton' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'ton'}" data-mode="ton">
           <span class="mode-icon">${iconTone()}</span>
-          <span class="mode-copy"><strong>Ton</strong><small>Lautsprecher &amp; Mikrofon · schnell</small></span>
-          <span class="mode-tag">schnell</span>
+          <span class="mode-copy"><strong>Ton</strong><small>Lautsprecher &amp; Mikrofon · robust</small></span>
+          <span class="mode-tag">robust</span>
         </button>
         <button class="mode-card ${state.mode === 'morse' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'morse'}" data-mode="morse">
           <span class="mode-icon">${iconMorse()}</span>
@@ -262,10 +262,10 @@ function sendReadyHtml(): string {
       ? `<div class="tone-speed-box">
           <span class="tone-speed-label">Tempo</span>
           <div class="tone-speed-group" role="group" aria-label="Tempo wählen">
-            <button class="tone-speed-btn ${state.toneSpeed === 'fast' ? 'active' : ''}" type="button" data-tone-speed="fast"><strong>Schnell</strong><small>ca. 2 KB/s</small></button>
-            <button class="tone-speed-btn ${state.toneSpeed === 'safe' ? 'active' : ''}" type="button" data-tone-speed="safe"><strong>Sicher</strong><small>ca. 1 KB/s</small></button>
+            <button class="tone-speed-btn ${state.toneSpeed === 'fast' ? 'active' : ''}" type="button" data-tone-speed="fast"><strong>Schnell</strong><small>ca. 27 B/s</small></button>
+            <button class="tone-speed-btn ${state.toneSpeed === 'safe' ? 'active' : ''}" type="button" data-tone-speed="safe"><strong>Sicher</strong><small>ca. 18 B/s</small></button>
           </div>
-          <p class="hint">Schnell braucht nahen Abstand und sauberen Klang. Wenn nichts ankommt, nimm Sicher.</p>
+          <p class="hint">Ton ist langsamer als Licht, kommt aber ohne Kamera und Licht aus. Für kurze Texte und kleine Dateien bis 32 KB. Wenn nichts ankommt, nimm Sicher und halte die Geräte näher zusammen.</p>
         </div>`
       : ''
   const morseSettings = state.mode === 'morse' ? morseSettingsHtml(estimate) : ''
@@ -350,7 +350,7 @@ function toneBars(): string {
 function toneSendHtml(): string {
   const file = state.file
   if (!file) return homeHtml()
-  const speedText = state.toneSpeed === 'fast' ? 'Schnell · ca. 2 KB/s' : 'Sicher · ca. 1 KB/s'
+  const speedText = state.toneSpeed === 'fast' ? 'Schnell · ca. 27 B/s' : 'Sicher · ca. 18 B/s'
   return `${header()}
   <main class="stage-view">
     <div class="stage-top">
@@ -395,7 +395,7 @@ function toneReceiveHtml(): string {
       <p id="scan-meta" class="hint">Suche nach dem Startrahmen …</p>
       <button class="btn ghost" type="button" data-action="reset-scan">Neu starten</button>
     </div>
-    <p class="hint">Tipp: Lautsprecher laut stellen und die Umgebung leise machen. Bei iPhone den Klingelton-Schalter einschalten. Wenn lange nichts passiert: Auf Handy A das Tempo „Sicher“ wählen.</p>
+    <p class="hint">Tipp: Lautsprecher laut stellen und die Umgebung leise machen. Bei iPhone den Klingelton-Schalter einschalten. Wenn lange nichts passiert: Auf Handy A das Tempo „Sicher“ wählen und die Geräte auf etwa 10 cm zusammenhalten.</p>
   </main>`
 }
 
