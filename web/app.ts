@@ -140,6 +140,14 @@ function setMode(mode: Mode): void {
   render()
 }
 
+function openPc(): void {
+  cleanupAll()
+  state.error = null
+  state.notice = null
+  state.view = 'pc'
+  render()
+}
+
 function handleFileSelected(file: File | undefined | null): void {
   if (!file) return
   stopStageLoop()
@@ -959,12 +967,18 @@ function bindView(): void {
         case 'copy-url':
           void copyPcUrl()
           break
+        case 'open-pc':
+          openPc()
+          break
       }
     })
   })
 
   app.querySelectorAll<HTMLElement>('[data-role]').forEach((element) => {
-    element.addEventListener('click', () => setRole(element.dataset.role as Role))
+    element.addEventListener('click', () => {
+      const role = element.dataset.role
+      if (role === 'send' || role === 'receive') setRole(role as Role)
+    })
   })
   app.querySelectorAll<HTMLElement>('[data-mode]').forEach((element) => {
     element.addEventListener('click', () => setMode(element.dataset.mode as Mode))

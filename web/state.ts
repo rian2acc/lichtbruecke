@@ -22,6 +22,7 @@ export type View =
   | 'funk-receive-transfer'
   | 'funk-receive-done'
   | 'funk-pc-link'
+  | 'pc'
 
 export interface FunkState {
   pc: RTCPeerConnection | null

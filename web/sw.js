@@ -1,4 +1,4 @@
-const CACHE = 'lichtbruecke-v7'
+const CACHE = 'lichtbruecke-v8'
 const SCOPE = self.registration.scope
 const INDEX = new URL('./index.html', SCOPE).href
 const ASSETS = [
@@ -40,6 +40,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  // Das PC-Programm wird nicht im Offline-Cache gespeichert. Es ist zu groß dafür.
+  if (url.pathname.includes('/download/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(
