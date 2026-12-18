@@ -1,9 +1,16 @@
+import { MORSE_MAX_FILE, MORSE_SPEEDS } from '../src/core/morse'
+import { pcHtml } from './pc-view'
 import { formatBytes, formatDuration } from '../src/core/protocol'
+import { banner, header, howSectionHtml, iconFile } from './chrome'
+import {
+  iconMorse,
+  morseComposeHtml,
+  morseEstimateMs,
+  morseReceiveHtml,
+  morseSendHtml,
+  morseSettingsHtml,
+} from './morse-views'
 import { esc, LIGHT_FPS, modeLabel, modeLimit, modeRate, PRISMA_FPS, state, TURBO_FPS } from './state'
-
-function brandMark(): string {
-  return `<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="6" cy="16" r="3.2" fill="currentColor"/><circle cx="26" cy="16" r="3.2" fill="currentColor"/><path d="M10 11h12M10 16h12M10 21h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
-}
 
 function iconQr(): string {
   return `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="19" y="3" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="3" y="19" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="7" y="7" width="2.5" height="2.5" fill="currentColor"/><rect x="23" y="7" width="2.5" height="2.5" fill="currentColor"/><rect x="7" y="23" width="2.5" height="2.5" fill="currentColor"/><path d="M19 19h4v4h-4zM25 19h4v4h-4zM19 25h4v4h-4zM25 25h4v4h-4z" fill="currentColor"/></svg>`
@@ -43,35 +50,8 @@ function iconWifi(): string {
   return `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12.5a17 17 0 0 1 24 0M8 17a11 11 0 0 1 16 0M12 21.5a5 5 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="26" r="2" fill="currentColor"/></svg>`
 }
 
-function iconMonitor(): string {
-  return `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 27h8M16 22v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
-}
-
-function iconFile(): string {
-  return `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3h11l6 6v20H8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M19 3v6h6M12 16h9M12 21h9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
-}
-
 function iconCheck(): string {
   return `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 17l7 7L27 8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-}
-
-function header(): string {
-  return `<header class="topbar">
-    <button class="brand" type="button" data-action="home" aria-label="Zur Startseite">
-      ${brandMark()}
-      <span class="brand-word">Licht<span>brücke</span></span>
-    </button>
-    <div class="top-actions">
-      <button id="install-btn" class="install-btn" type="button" hidden>Installieren</button>
-      <span class="offline-badge"><i></i> offline-fähig</span>
-    </div>
-  </header>`
-}
-
-function banner(): string {
-  if (state.error) return `<div class="banner error" role="alert">${esc(state.error)}</div>`
-  if (state.notice) return `<div class="banner notice">${esc(state.notice)}</div>`
-  return ''
 }
 
 function beam(): string {
@@ -97,7 +77,9 @@ function homeHtml(): string {
           ? 'bis ca. 24 MB'
           : state.mode === 'ton'
             ? 'bis ca. 4 MB'
-            : 'für große Dateien'
+            : state.mode === 'morse'
+              ? 'Texte &amp; bis 1 KB'
+              : 'für große Dateien'
   return `${header()}
   <main class="home">
     <section class="hero">
@@ -118,7 +100,7 @@ function homeHtml(): string {
         <button class="role-btn ${isReceive ? 'active' : ''}" type="button" role="tab" aria-selected="${isReceive}" data-role="receive">
           <span class="role-kicker">Ich möchte</span>
           <strong>Empfangen</strong>
-          <small>${state.mode === 'ton' ? 'Ton aufnehmen' : 'Code scannen'}</small>
+          <small>${state.mode === 'ton' ? 'Ton aufnehmen' : state.mode === 'morse' ? 'Kästchen scannen' : 'Code scannen'}</small>
         </button>
         <button class="role-btn pc" type="button" role="tab" aria-selected="false" data-action="open-pc">
           <span class="role-kicker">Auf dem</span>
@@ -151,6 +133,11 @@ function homeHtml(): string {
         <button class="mode-card ${state.mode === 'ton' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'ton'}" data-mode="ton">
           <span class="mode-icon">${iconTone()}</span>
           <span class="mode-copy"><strong>Ton</strong><small>Lautsprecher &amp; Mikrofon · schnell</small></span>
+          <span class="mode-tag">schnell</span>
+        </button>
+        <button class="mode-card ${state.mode === 'morse' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'morse'}" data-mode="morse">
+          <span class="mode-icon">${iconMorse()}</span>
+          <span class="mode-copy"><strong>Morse</strong><small>Blinkkästchen · für Texte &amp; kleine Dateien</small></span>
           <span class="mode-tag">neu</span>
         </button>
         <button class="mode-card ${state.mode === 'funk' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'funk'}" data-mode="funk">
@@ -163,7 +150,9 @@ function homeHtml(): string {
       <div class="action-area">
         ${
           isSend
-            ? `<label class="dropzone" id="dropzone">
+            ? state.mode === 'morse'
+              ? morseComposeHtml()
+              : `<label class="dropzone" id="dropzone">
                 <input id="file-input" type="file" hidden>
                 <span class="drop-plus">+</span>
                 <span class="drop-copy"><strong>Datei hier ablegen</strong><small>oder tippen zum Auswählen</small></span>
@@ -180,7 +169,7 @@ function homeHtml(): string {
                       : 'Handy B öffnet Licht → Empfangen. Der QR-Code wiederholt sich automatisch.'
               }</p>`
             : `<button class="btn primary big" type="button" data-action="open-scanner">
-                <span>${state.mode === 'ton' ? 'Mikrofon öffnen' : 'Scanner öffnen'}</span>
+                <span>${state.mode === 'ton' ? 'Mikrofon öffnen' : state.mode === 'morse' ? 'Kamera öffnen' : 'Scanner öffnen'}</span>
                 <span class="btn-arrow">→</span>
               </button>
               <p class="hint">${
@@ -188,6 +177,8 @@ function homeHtml(): string {
                   ? 'Scanne den Verbindungscode von Handy A oder den QR-Code im PC-Terminal.'
                   : state.mode === 'ton'
                     ? 'Halte das Mikrofon nah an den Lautsprecher von Handy A (ca. 10–20 cm). Der Ton wiederholt sich automatisch.'
+                  : state.mode === 'morse'
+                    ? 'Richte die Kamera auf das blinkende Kästchen von Handy A. Halte etwa 10–20 cm Abstand und beide Geräte ruhig.'
                   : state.mode === 'prisma'
                     ? 'Richte die Kamera auf das Farbraster von Handy A. Je größer der Code im Bild, desto sicherer liest Prisma.'
                     : state.mode === 'turbo'
@@ -198,44 +189,7 @@ function homeHtml(): string {
       </div>
     </section>
 
-    <section class="how">
-      <div class="how-head">
-        <h2>Fünf Wege. Ein Prinzip.</h2>
-        <p>Die Daten bleiben bei dir. Kein Upload, kein Konto, keine Cloud.</p>
-      </div>
-      <div class="how-grid">
-        <article class="how-card">
-          <span class="how-num">01</span>
-          <h3>Licht</h3>
-          <p>Der Bildschirm zeigt eine Folge von QR-Codes. Die Kamera liest sie. Funktioniert sogar im Flugmodus.</p>
-          <span class="how-meta">ca. 4 KB/s · bis 6 MB</span>
-        </article>
-        <article class="how-card">
-          <span class="how-num">02</span>
-          <h3>Turbo</h3>
-          <p>Ein eigenes Raster aus 5.184 Farbkacheln. Jede Kachel trägt zwei Bit. Die Kamera liest es live oder aus einem Zeitlupen-Video.</p>
-          <span class="how-meta">ca. 15 KB/s · bis 16 MB</span>
-        </article>
-        <article class="how-card">
-          <span class="how-num">03</span>
-          <h3>Prisma</h3>
-          <p>136×136 Kacheln in acht Farben. Jede Kachel trägt drei Bit. Vier Farbtafeln gleichen Licht und Farbstich aus.</p>
-          <span class="how-meta">ca. 70 KB/s · bis 24 MB</span>
-        </article>
-        <article class="how-card">
-          <span class="how-num">04</span>
-          <h3>Ton</h3>
-          <p>Ein schneller Ton aus vielen Tönen zugleich: Der Lautsprecher sendet, das Mikrofon liest mit. Ganz ohne Netzwerk.</p>
-          <span class="how-meta">ca. 2 KB/s · bis 4 MB</span>
-        </article>
-        <article class="how-card">
-          <span class="how-num">05</span>
-          <h3>Funkbrücke</h3>
-          <p>Ein optischer Startcode verbindet beide Geräte. Danach laufen die Daten direkt über euer lokales WLAN.</p>
-          <span class="how-meta">viele MB/s · große Dateien</span>
-        </article>
-      </div>
-    </section>
+    ${howSectionHtml()}
 
     <footer class="site-footer">
       <p><strong>PC-Programm:</strong> Eine Datei für Windows, einfach doppelklicken. <button class="link-btn" type="button" data-action="open-pc">Anleitung und Download</button></p>
@@ -248,8 +202,15 @@ function sendReadyHtml(): string {
   const file = state.file
   if (!file) return homeHtml()
   const limit = modeLimit(state.mode)
-  const tooBig = state.mode !== 'funk' && file.size > limit
-  const estimate = state.mode === 'funk' ? null : formatDuration(file.size / modeRate(state.mode, state.toneSpeed))
+  const tooBig = state.mode === 'morse' ? state.morseKind === 'file' && file.size > MORSE_MAX_FILE : state.mode !== 'funk' && file.size > limit
+  const morseDuration = state.mode === 'morse' ? morseEstimateMs(MORSE_SPEEDS[state.morseSpeed]) : 0
+  const estimate =
+    state.mode === 'funk'
+      ? null
+      : state.mode === 'morse'
+        ? formatDuration(morseDuration / 1000)
+        : formatDuration(file.size / modeRate(state.mode, state.toneSpeed))
+  const estimateText = estimate ? (state.mode === 'morse' ? `ca. ${estimate} pro Runde` : `grob ${estimate}`) : ''
   const title =
     state.mode === 'funk'
       ? 'Bereit für die Funkbrücke.'
@@ -257,10 +218,19 @@ function sendReadyHtml(): string {
         ? 'Bereit für Prisma.'
         : state.mode === 'ton'
           ? 'Bereit für Ton.'
-          : state.mode === 'turbo'
-            ? 'Bereit für Turbo.'
-            : 'Bereit für Licht.'
-  const startLabel = state.mode === 'funk' ? 'Verbindungscode zeigen' : state.mode === 'ton' ? 'Ton starten' : 'Code starten'
+          : state.mode === 'morse'
+            ? 'Bereit für Morse.'
+            : state.mode === 'turbo'
+              ? 'Bereit für Turbo.'
+              : 'Bereit für Licht.'
+  const startLabel =
+    state.mode === 'funk'
+      ? 'Verbindungscode zeigen'
+      : state.mode === 'ton'
+        ? 'Ton starten'
+        : state.mode === 'morse'
+          ? 'Morse starten'
+          : 'Code starten'
   const steps =
     state.mode === 'funk'
       ? [
@@ -274,11 +244,19 @@ function sendReadyHtml(): string {
             'Haltet die Geräte nah zusammen, etwa 10–20 cm. Dreht die Lautstärke von Handy A auf.',
             'Tippe auf „Ton starten“. Der Ton wiederholt sich automatisch, bis Handy B fertig ist.',
           ]
-        : [
-            `Handy B öffnet Lichtbrücke → Empfangen → ${modeLabel()}.`,
-            'Tippe auf „Code starten“ und halte den Bildschirm hell.',
-            'Richte die Kamera von Handy B auf den Code. Der Code wiederholt sich automatisch.',
-          ]
+        : state.mode === 'morse'
+          ? [
+              'Handy B öffnet Lichtbrücke → Empfangen → Morse → Kamera öffnen.',
+              'Halte die Kamera von Handy B auf das Kästchen. Etwa 10–20 cm Abstand, beide Geräte ruhig halten.',
+              state.morseRepeat
+                ? 'Tippe auf „Morse starten“. Das Kästchen blinkt die Nachricht als Morsezeichen. Jede Runde beginnt neu.'
+                : 'Tippe auf „Morse starten“. Das Kästchen blinkt die Nachricht einmal als Morsezeichen.',
+            ]
+          : [
+              `Handy B öffnet Lichtbrücke → Empfangen → ${modeLabel()}.`,
+              'Tippe auf „Code starten“ und halte den Bildschirm hell.',
+              'Richte die Kamera von Handy B auf den Code. Der Code wiederholt sich automatisch.',
+            ]
   const toneSpeedBox =
     state.mode === 'ton'
       ? `<div class="tone-speed-box">
@@ -290,6 +268,7 @@ function sendReadyHtml(): string {
           <p class="hint">Schnell braucht nahen Abstand und sauberen Klang. Wenn nichts ankommt, nimm Sicher.</p>
         </div>`
       : ''
+  const morseSettings = state.mode === 'morse' ? morseSettingsHtml(estimate) : ''
   return `${header()}
   <main class="flow">
     <button class="back" type="button" data-action="home">← Zurück</button>
@@ -298,15 +277,19 @@ function sendReadyHtml(): string {
     ${banner()}
     <div class="file-card">
       <span class="file-icon">${iconFile()}</span>
-      <span class="file-copy"><strong>${esc(file.name)}</strong><small>${formatBytes(file.size)} · ${esc(file.type || 'Datei')}${estimate ? ` · grob ${estimate}` : ''}</small></span>
+      <span class="file-copy"><strong>${esc(file.name)}</strong><small>${formatBytes(file.size)} · ${esc(file.type || 'Datei')}${estimateText ? ` · ${estimateText}` : ''}</small></span>
       <input id="pick-other-input" type="file" hidden>
-      <button class="text-btn" type="button" data-action="pick-other">Andere Datei</button>
+      <button class="text-btn" type="button" data-action="pick-other">${state.mode === 'morse' && state.morseKind === 'text' ? 'Andere Nachricht' : 'Andere Datei'}</button>
     </div>
     ${
       tooBig
-        ? `<div class="banner error" role="alert">Diese Datei ist mit ${formatBytes(file.size)} zu groß für ${modeLabel()}. Nimm die Funkbrücke. Sie ist für große Dateien gemacht.</div>
-           <button class="btn primary big" type="button" data-mode="funk">Funkbrücke verwenden</button>`
-        : `${toneSpeedBox}
+        ? `<div class="banner error" role="alert">${
+            state.mode === 'morse'
+              ? `Diese Datei ist mit ${formatBytes(file.size)} zu groß für Morse (höchstens 1 KB). Nimm Licht, Ton oder die Funkbrücke.`
+              : `Diese Datei ist mit ${formatBytes(file.size)} zu groß für ${modeLabel()}. Nimm die Funkbrücke. Sie ist für große Dateien gemacht.`
+          }</div>
+           <button class="btn primary big" type="button" data-mode="${state.mode === 'morse' ? 'ton' : 'funk'}">${state.mode === 'morse' ? 'Ton verwenden' : 'Funkbrücke verwenden'}</button>`
+        : `${toneSpeedBox}${morseSettings}
            <ol class="steps">${steps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
            <button class="btn primary big" type="button" data-action="start-send">${startLabel} <span class="btn-arrow">→</span></button>
            <p class="hint">${
@@ -314,6 +297,8 @@ function sendReadyHtml(): string {
                ? 'Der Startcode braucht nur die Kamera. Die Datei selbst läuft danach direkt über das lokale WLAN.'
                : state.mode === 'ton'
                  ? 'Der Ton läuft nur, solange diese Seite offen ist. Bei iPhone den Klingelton-Schalter einschalten. Es wird nichts gesendet und nichts gespeichert.'
+               : state.mode === 'morse'
+                 ? 'Morse ist langsam und für kurze Nachrichten gedacht. Das Kästchen läuft nur, solange diese Seite offen ist. Es wird nichts gesendet und nichts gespeichert.'
                : state.mode === 'prisma'
                  ? 'Prisma ist etwa fünfmal so schnell wie Turbo. Braucht eine ruhige, helle Kamera und einen großen Code im Bild.'
                  : state.mode === 'turbo'
@@ -466,6 +451,22 @@ function receiveDoneHtml(): string {
   const received = state.received
   if (!received) return homeHtml()
   const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
+  if (state.receivedText !== null) {
+    return `${header()}
+  <main class="flow done-flow">
+    <p class="eyebrow">Empfangen · ${modeLabel()}</p>
+    <div class="done-mark">${iconCheck()}</div>
+    <h1 class="flow-title">Nachricht ist da.</h1>
+    <p class="lead">${formatBytes(received.size)} · Prüfsumme stimmt.</p>
+    ${banner()}
+    <div class="message-card"><p class="message-text">${esc(state.receivedText)}</p></div>
+    <button class="btn primary big" type="button" data-action="copy-text">Text kopieren</button>
+    <p id="copy-note" class="hint">Der Text liegt auch als Datei „${esc(received.name)}“ bereit.</p>
+    <button class="btn ghost" type="button" data-action="save-file">Als Datei speichern</button>
+    ${canShare ? `<button class="btn ghost" type="button" data-action="share-file">Teilen</button>` : ''}
+    <button class="btn ghost" type="button" data-action="home">Fertig</button>
+  </main>`
+  }
   return `${header()}
   <main class="flow done-flow">
     <p class="eyebrow">Empfangen · ${modeLabel()}</p>
@@ -674,70 +675,6 @@ function funkPcLinkHtml(): string {
   </main>`
 }
 
-function pcHtml(): string {
-  return `${header()}
-  <main class="flow pc-flow">
-    <button class="back" type="button" data-action="home">← Zurück</button>
-    <p class="eyebrow">PC-Programm · Windows 10 &amp; 11 · 64 Bit</p>
-    <h1 class="flow-title">Auf dem PC nutzen.</h1>
-    <p class="lead">Ein Programm für Licht und Funkbrücke. Lade eine Datei herunter und mache einen Doppelklick. Alles ist in der Datei enthalten. Keine Installation, kein Internet.</p>
-    ${banner()}
-    <section class="pc-download" aria-label="PC-Programm herunterladen">
-      <div class="file-card">
-        <span class="file-icon">${iconMonitor()}</span>
-        <span class="file-copy"><strong>lichtbruecke.exe</strong><small>Windows 10 &amp; 11 · 64 Bit · ca. 94 MB · Version 1.0</small></span>
-      </div>
-      <a class="btn primary big" href="./download/lichtbruecke.exe" download="lichtbruecke.exe">
-        <span>lichtbruecke.exe herunterladen</span>
-        <span class="btn-arrow">↓</span>
-      </a>
-      <p class="hint">Einmal herunterladen. Danach läuft das Programm auch ohne Internet.</p>
-    </section>
-
-    <section class="pc-steps" aria-label="Anleitung">
-      <h2 class="pc-h2">So geht es</h2>
-      <div class="term-mock" aria-hidden="true">
-        <div class="term-bar"><i></i><i></i><i></i><span>lichtbruecke.exe</span></div>
-        <pre>Lichtbrücke 1.0 · Offline-Datentransfer
-────────────────────────────────────────
-
-  <b>1</b>  Datei als QR-Codes zeigen (Licht)
-  <b>2</b>  Nachricht als QR-Code zeigen (Licht)
-  <b>3</b>  Funkbrücke starten (große Datei über WLAN)
-  <b>4</b>  Hilfe
-  <b>0</b>  Beenden
-
-Nummer eingeben und Enter drücken: <b>1</b>
-Dateipfad (oder Datei hierher ziehen): <b>foto.jpg</b></pre>
-      </div>
-      <ol class="steps">
-        <li><span>Klicke auf <strong>„lichtbruecke.exe herunterladen“</strong>. Die Datei landet im Ordner „Downloads“.</span></li>
-        <li><span>Öffne den Ordner und mache einen <strong>Doppelklick</strong> auf <code>lichtbruecke.exe</code>. Ein Fenster mit einem Menü öffnet sich.</span></li>
-        <li><span>Gib eine Nummer ein und drücke Enter: <strong>1</strong> für eine Datei als QR-Codes, <strong>2</strong> für eine Nachricht, <strong>3</strong> für die Funkbrücke.</span></li>
-        <li><span>Bei <strong>1</strong> oder <strong>2</strong>: Ziehe die Datei in das Fenster oder tippe den Pfad. Die QR-Codes laufen. Auf dem Handy: <strong>Lichtbrücke → Empfangen → Licht</strong>. Richte die Kamera auf den PC-Bildschirm.</span></li>
-        <li><span>Bei <strong>3</strong>: Ziehe die Datei in das Fenster. Der PC zeigt einen QR-Code und eine Adresse. Auf dem Handy: <strong>Lichtbrücke → Funkbrücke → Empfangen</strong> und den Code scannen. Danach lädst du die Datei auf der PC-Seite herunter oder sendest eine Datei an den PC.</span></li>
-      </ol>
-      <p class="hint">Tipp: <strong>Alt + Enter</strong> macht das Fenster groß. Dann passen mehr Zeilen in den QR-Code und die Übertragung wird schneller. Mit <strong>Strg + C</strong> beendest du eine Übertragung.</p>
-    </section>
-
-    <section class="pc-notes" aria-label="Gut zu wissen">
-      <h2 class="pc-h2">Gut zu wissen</h2>
-      <div class="pc-note">
-        <span class="pc-note-icon">!</span>
-        <p><strong>Windows warnt beim ersten Start?</strong> Das Programm ist nicht signiert. Windows zeigt deshalb vielleicht „Windows hat den PC geschützt“. Klicke auf <strong>„Weitere Informationen“</strong> und dann auf <strong>„Trotzdem ausführen“</strong>.</p>
-      </div>
-      <div class="pc-note">
-        <span class="pc-note-icon">i</span>
-        <p><strong>Was ist enthalten?</strong> Licht (QR-Codes) und Funkbrücke (große Dateien per WLAN). Turbo, Prisma und Ton gibt es in der Browser-App.</p>
-      </div>
-      <div class="pc-note">
-        <span class="pc-note-icon">→</span>
-        <p><strong>Funkbrücke:</strong> Handy und PC müssen im gleichen WLAN oder Hotspot sein. Dateien vom Handy landen auf dem PC im Ordner <code>received</code> neben dem Programm. Licht im Terminal ist für Dateien bis 4 MB gedacht.</p>
-      </div>
-    </section>
-  </main>`
-}
-
 export function viewHtml(): string {
   switch (state.view) {
     case 'home':
@@ -750,6 +687,10 @@ export function viewHtml(): string {
       return toneSendHtml()
     case 'ton-receive':
       return toneReceiveHtml()
+    case 'morse-send':
+      return state.file ? morseSendHtml() : homeHtml()
+    case 'morse-receive':
+      return morseReceiveHtml()
     case 'receive-scan':
       return receiveScanHtml()
     case 'receive-done':
