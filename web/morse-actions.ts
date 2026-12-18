@@ -302,7 +302,7 @@ function handleMorseEvent(event: MorseDecoderEvent): void {
     if (percent) percent.textContent = '0 %'
     const label = $('scan-progress')
     if (label) label.textContent = 'Suche nach dem Startmuster …'
-    setScanNote(`${event.reason} Ich warte auf das nächste Startmuster.`)
+    setScanNote(`${event.reason} Ich warte auf den nächsten Durchlauf.`)
     return
   }
   finishMorseReceive(event.message)
@@ -317,7 +317,7 @@ export function resetMorseReceive(): void {
   if (percent) percent.textContent = '0 %'
   const label = $('scan-progress')
   if (label) label.textContent = 'Suche nach dem Startmuster …'
-  setScanNote('Richte das Kästchen auf die gestrichelte Fläche in der Mitte.')
+  setScanNote('Richte das Kästchen auf den Punkt in der Mitte. Der Empfänger findet es selbst.')
   $('morse-target')?.classList.remove('on')
 }
 

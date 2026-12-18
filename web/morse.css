@@ -216,18 +216,19 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 56%;
-  aspect-ratio: 1;
+  width: 54px;
+  height: 54px;
   transform: translate(-50%, -50%);
-  border: 2px dashed rgba(255, 214, 102, 0.92);
-  border-radius: 18px;
+  border-radius: 50%;
+  background: rgba(255, 214, 102, 0.12);
+  box-shadow: 0 0 0 1.5px rgba(255, 214, 102, 0.6);
   pointer-events: none;
-  transition: border-color 0.08s linear;
+  transition: background-color 0.08s linear, box-shadow 0.08s linear;
 }
 
 .morse-target i {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
   border: 2px solid #ffd666;
   border-radius: 50%;
   background: rgba(8, 16, 24, 0.82);
@@ -236,7 +237,8 @@
 }
 
 .morse-target.on {
-  border-color: #ffd666;
+  background: rgba(255, 214, 102, 0.2);
+  box-shadow: 0 0 0 1.5px #ffd666;
 }
 
 .morse-target.on i {
