@@ -181,6 +181,81 @@ test('Auch ein dunkleres Kamerabild wird erkannt', () => {
   expect([...detection.frame!.payload]).toEqual([...frame.payload])
 })
 
+function renderScaledPerspective(tiles: Uint8Array, width: number, height: number, fraction: number): RgbaImage {
+  const small = turboTilesToRgba(tiles)
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    data[i * 4] = 245
+    data[i * 4 + 1] = 247
+    data[i * 4 + 2] = 248
+    data[i * 4 + 3] = 255
+  }
+  const cx = width / 2
+  const cy = height / 2
+  const s = (Math.min(width, height) * fraction) / 2
+  const quad = [
+    { x: cx - s * 0.82, y: cy - s * 0.9 },
+    { x: cx + s * 0.86, y: cy - s * 0.78 },
+    { x: cx - s * 0.9, y: cy + s * 0.8 },
+    { x: cx + s * 0.8, y: cy + s * 0.92 },
+  ]
+  const grid = [
+    { x: 0, y: 0 },
+    { x: TURBO_GRID, y: 0 },
+    { x: 0, y: TURBO_GRID },
+    { x: TURBO_GRID, y: TURBO_GRID },
+  ]
+  const h = solveHomography(quad, grid)
+  expect(h).not.toBeNull()
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const px = x + 0.5
+      const py = y + 0.5
+      const denom = h![6] * px + h![7] * py + 1
+      if (Math.abs(denom) < 1e-9) continue
+      const u = (h![0] * px + h![1] * py + h![2]) / denom
+      const v = (h![3] * px + h![4] * py + h![5]) / denom
+      if (u < 0 || v < 0 || u >= TURBO_GRID || v >= TURBO_GRID) continue
+      const si = (Math.floor(v) * TURBO_GRID + Math.floor(u)) * 4
+      const di = (y * width + x) * 4
+      data[di] = small.data[si]
+      data[di + 1] = small.data[si + 1]
+      data[di + 2] = small.data[si + 2]
+    }
+  }
+  return { width, height, data }
+}
+
+test('Ein voller Turbo-Rahmen mit 1278 Bytes wird gelesen', () => {
+  const data = bytes(1278 * 3, 33)
+  const transfer = createTransferFrames(data, {
+    name: 'voll.bin',
+    mime: 'application/octet-stream',
+    chunkSize: 1278,
+    transferId: 4321,
+  })
+  expect(transfer.total).toBe(3)
+  const frame = decodeFrame(transfer.dataFrames[1])!
+  expect(frame.payload.length).toBe(1278)
+  const raw = encodeFrame(frame)
+  expect(raw.length).toBe(1296)
+  const tiles = encodeTurboTiles(raw)
+  const decoded = decodeTurboFromImageData(renderPerspective(tiles, 640, 480))
+  expect(decoded).not.toBeNull()
+  expect([...decoded!.payload]).toEqual([...frame.payload])
+})
+
+test('Auch ein kleiner Turbo-Rahmen im Hochformat wird gelesen', () => {
+  const frame = sampleFrame()
+  const tiles = encodeTurboTiles(encodeFrame(frame))
+  // 576×1024 mit 55 % Rahmengröße: nur etwa 3,3 Pixel pro Kachel.
+  const image = renderScaledPerspective(tiles, 576, 1024, 0.55)
+  const detection = detectTurbo(image)
+  expect(detection.corners).not.toBeNull()
+  expect(detection.frame).not.toBeNull()
+  expect([...detection.frame!.payload]).toEqual([...frame.payload])
+})
+
 test('Homographie bildet die Ecken richtig ab', () => {
   const h = solveHomography(
     [
@@ -204,4 +279,3 @@ test('Homographie bildet die Ecken richtig ab', () => {
   expect(map(0, 0)).toEqual({ x: 10, y: 20 })
   expect(map(1, 1)).toEqual({ x: 110, y: 220 })
 })
-

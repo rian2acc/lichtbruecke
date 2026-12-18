@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { base45Decode, base45Encode } from '../src/core/base45'
 import { Crc32, crc32 } from '../src/core/crc32'
 import {
+  buildFrameSchedule,
   createTransferFrames,
   decodeFrame,
   decodeFrameText,
@@ -160,6 +161,55 @@ test('Sammler ignoriert fremde Rahmen und leere Dateien funktionieren', () => {
   const result = emptyCollector.addFrame(decodeFrame(empty.frames[0])!)
   expect(result.status).toBe('complete')
   expect(result.data?.length).toBe(0)
+})
+
+test('Der Startrahmen wird regelmäßig in die Anzeige eingeschoben', () => {
+  const data = bytes(1000, 21)
+  const transfer = createTransferFrames(data, { name: 'lang.bin', mime: 'application/octet-stream', chunkSize: 10, transferId: 5 })
+  expect(transfer.total).toBe(100)
+  const schedule = buildFrameSchedule(transfer, 24)
+  expect(schedule[0].dataIndex).toBeNull()
+  expect(schedule[0].frame).toBe(transfer.metaFrame)
+
+  const dataSlots = schedule.filter((slot) => slot.dataIndex !== null)
+  expect(dataSlots.map((slot) => slot.dataIndex)).toEqual([...Array(100).keys()])
+  dataSlots.forEach((slot, index) => expect(slot.frame).toBe(transfer.dataFrames[index]))
+
+  const metaSlots = schedule.map((slot, index) => (slot.dataIndex === null ? index : -1)).filter((index) => index >= 0)
+  // Start und danach nach 24, 48, 72 und 96 Datenrahmen.
+  expect(metaSlots).toEqual([0, 25, 50, 75, 100])
+  for (let i = 1; i < metaSlots.length; i++) {
+    expect(metaSlots[i] - metaSlots[i - 1] - 1).toBeLessThanOrEqual(24)
+  }
+
+  const small = createTransferFrames(data, { name: 'klein.bin', mime: 'application/octet-stream', chunkSize: 600, transferId: 6 })
+  expect(buildFrameSchedule(small).map((slot) => slot.dataIndex)).toEqual([null, 0, 1])
+  const empty = createTransferFrames(new Uint8Array(0), { name: 'leer.txt', mime: 'text/plain', chunkSize: 10, transferId: 7 })
+  expect(buildFrameSchedule(empty).map((slot) => slot.dataIndex)).toEqual([null])
+})
+
+test('Ein hängender Empfang übernimmt nach einer Pause einen neuen Sender', () => {
+  const collector = new FrameCollector()
+  const a = createTransferFrames(bytes(100, 1), { name: 'a.bin', mime: 'application/octet-stream', chunkSize: 50, transferId: 1 })
+  const b = createTransferFrames(bytes(100, 2), { name: 'b.bin', mime: 'application/octet-stream', chunkSize: 50, transferId: 2 })
+  const frame = (raw: Uint8Array) => decodeFrame(raw)!
+
+  expect(collector.addFrame(frame(a.metaFrame), 1000).status).toBe('meta')
+  expect(collector.addFrame(frame(a.dataFrames[0]), 1100).status).toBe('data')
+  // Solange Rahmen von A kommen, bleibt der Sammler bei A.
+  expect(collector.addFrame(frame(b.metaFrame), 1500).status).toBe('ignored')
+  expect(collector.addFrame(frame(a.dataFrames[0]), 2000).status).toBe('duplicate')
+  expect(collector.addFrame(frame(b.metaFrame), 3000).status).toBe('ignored')
+
+  // Nach 2,5 s ohne Rahmen von A übernimmt der gültige Startrahmen von B.
+  const adopted = collector.addFrame(frame(b.metaFrame), 5000)
+  expect(adopted.status).toBe('meta')
+  expect(adopted.meta?.name).toBe('b.bin')
+  expect(adopted.received).toBe(0)
+  expect(collector.addFrame(frame(b.dataFrames[0]), 5100).status).toBe('data')
+  const done = collector.addFrame(frame(b.dataFrames[1]), 5200)
+  expect(done.status).toBe('complete')
+  expect([...done.data!]).toEqual([...bytes(100, 2)])
 })
 
 test('Größen werden lesbar formatiert', () => {

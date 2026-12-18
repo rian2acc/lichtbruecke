@@ -21,7 +21,8 @@ Der Sender zeigt eine Folge von QR-Codes. Der Empfänger liest sie mit der Kamer
 
 - Geeignet für Text und kleine bis mittlere Dateien.
 - Grenze in der App: 6 MB.
-- Ungefähre Rate: 3 KB/s (400 Bytes pro Rahmen, 8 Rahmen pro Sekunde).
+- Ungefähre Rate: 4 KB/s (500 Bytes pro Rahmen, 8 Rahmen pro Sekunde).
+- Der Startrahmen mit Name und Größe wird alle 24 Datenrahmen wiederholt. Ein später gestarteter Empfänger findet die Datei dadurch in wenigen Sekunden.
 - Funktioniert komplett ohne Netzwerk.
 
 Das PC-Terminal zeigt dieselben QR-Rahmen als Text im Terminal:
@@ -35,7 +36,8 @@ Das PC-Terminal zeigt dieselben QR-Rahmen als Text im Terminal:
 Ein eigenes Raster aus 92×92 Kacheln. Vier Magenta-Markierungen in den Ecken zeigen der Kamera das Raster. Die Kamera rechnet die Perspektive heraus und liest 5.184 Datenkacheln. Jede Kachel trägt 2 Bit über vier Farben: Schwarz, Weiß, Rot und Cyan. Vier Farbfelder im Bild dienen als Referenz, damit Licht und Kamerafarbe ausgeglichen werden.
 
 - Grenze in der App: 16 MB.
-- Ungefähre Rate: 12 KB/s (1.200 Bytes pro Rahmen, 10 Rahmen pro Sekunde).
+- Ungefähre Rate: 15 KB/s (1.278 Bytes pro Rahmen, 12 Rahmen pro Sekunde; wählbar sind 8, 12 und 16).
+- Der Startrahmen wird auch hier alle 24 Datenrahmen eingeschoben.
 - Ein **animierter Guide** auf dem Empfänger folgt den vier erkannten Eckmarkierungen und zeigt den Zustand: „Rahmen suchen“, „Rahmen gefunden“ (Markierungen da, Daten noch nicht lesbar) oder „Rahmen erkannt“ (Rahmen lesbar).
 - Zusätzlich zum Live-Scannen kann der Empfänger ein **Zeitlupen-Video** vom sendenden Bildschirm laden. Die App spielt das Video ab und liest es Frame für Frame aus.
 - Funktioniert komplett ohne Netzwerk.
@@ -50,7 +52,7 @@ Für große Dateien. Der optische Code ist nur der Startschlüssel. Danach laufe
 2. Handy A: Senden → Funkbrücke → Datei wählen → Verbindungscode zeigen.
 3. Handy B: Empfangen → Funkbrücke → Verbindungscode scannen.
 4. Handy B zeigt einen Antwortcode. Handy A scannt ihn.
-5. Die Browser bauen eine direkte, verschlüsselte WebRTC-Verbindung auf. Die Datei läuft in 16-KB-Stücken mit Prüfsumme und Bestätigung.
+5. Die Browser bauen eine direkte, verschlüsselte WebRTC-Verbindung auf. Die Datei läuft in großen Stücken (je nach Browser bis 256 KB) mit Prüfsumme und Bestätigung.
 
 Es gibt keinen Server und kein Konto. Der Verbindungsaufbau nutzt nur lokale Netzwerkadressen. Wenn kein gemeinsames WLAN oder Hotspot verfügbar ist, fällt man auf Licht oder Turbo zurück.
 
@@ -125,7 +127,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 28 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
+bun test          # 33 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/ und Web-App nach docs/
 bun run dev:web   # Web-App bauen und auf http://0.0.0.0:3000 ausliefern
@@ -178,11 +180,12 @@ scripts/         Build, lokaler Webserver, Icons
 - Der erste Rahmen enthält kompakte Binär-Metadaten: Art, Name, Typ, Größe, CRC32 der ganzen Datei, Blockgröße und Anzahl der Datenrahmen.
 - Der Empfänger sammelt Rahmen in beliebiger Reihenfolge. Wenn alle da sind, prüft er Größe und CRC32 und setzt die Datei zusammen.
 - Turbo nutzt dasselbe Rahmenformat, packt die Bytes aber als 2-Bit-Farbkacheln in ein 92×92-Raster.
+- Bei Licht und Turbo wiederholt der Sender den Startrahmen alle 24 Datenrahmen. Bei Funkbrücke wählt der Sender die Stückgröße nach dem Limit des Browsers (bis 256 KB).
 - Die Funkbrücke nutzt dasselbe Rahmenformat für den Verbindungscode (komprimiertes SDP mit deflate-raw) und danach einen WebRTC-DataChannel für die Datei.
 
 ## Grenzen und offene Punkte
 
-- **Echte Kameras:** Die QR- und Turbo-Erkennung ist mit gerenderten Bildern, schräger Perspektive und einem aufgezeichneten WebM-Video getestet. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Helligkeit, Fokus, Bildschirmflimmern und Kamerawinkel beeinflussen die Erkennung.
+- **Echte Kameras:** Die QR- und Turbo-Erkennung ist mit gerenderten Bildern, schräger Perspektive, kleinen Rahmen (etwa 3 Pixel pro Kachel), Unschärfe und einem aufgezeichneten WebM-Video getestet. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Helligkeit, Fokus, Bildschirmflimmern und Kamerawinkel beeinflussen die Erkennung. Die hohen Turbo-Raten (12–16 fps) sind auf echten Geräten noch nicht gemessen.
 - **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
 - **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
