@@ -4,6 +4,19 @@ import { detectTurbo, type TurboCorners } from '../src/core/turbo'
 
 export type ScanMode = 'qr' | 'turbo'
 
+/** Die längere Bildseite wird auf höchstens so viele Pixel verkleinert. */
+const MAX_SCAN_SIDE = 1024
+
+/** Bildgröße für die Erkennung: scharf genug für große Codes, klein genug für flüssiges Lesen. */
+export function scanDimensions(videoWidth: number, videoHeight: number): { width: number; height: number } {
+  const longest = Math.max(videoWidth, videoHeight)
+  const scale = Math.min(1, MAX_SCAN_SIDE / longest)
+  return {
+    width: Math.max(1, Math.round(videoWidth * scale)),
+    height: Math.max(1, Math.round(videoHeight * scale)),
+  }
+}
+
 export interface TurboGuideUpdate {
   corners: TurboCorners | null
   frameOk: boolean
@@ -37,6 +50,7 @@ export class CameraScanner {
   private lastDecode = 0
   private torchOn = false
   private torchSupported = false
+  private ctx: CanvasRenderingContext2D | null = null
 
   constructor(options: CameraScannerOptions) {
     this.video = options.video
@@ -86,10 +100,14 @@ export class CameraScanner {
     await this.video.play()
     const track = stream.getVideoTracks()[0]
     try {
-      const capabilities = track.getCapabilities?.() as { torch?: boolean } | undefined
+      const capabilities = track.getCapabilities?.() as { torch?: boolean; focusMode?: string[] } | undefined
       this.torchSupported = Boolean(capabilities?.torch)
+      // Dauerfokus hält den Code scharf, wenn sich der Abstand ändert.
+      if (!capabilities?.focusMode || capabilities.focusMode.includes('continuous')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints)
+      }
     } catch {
-      this.torchSupported = false
+      // Ohne Dauerfokus geht es auch; der Browser stellt dann selbst scharf.
     }
     this.running = true
     this.lastDecode = 0
@@ -129,13 +147,10 @@ export class CameraScanner {
     this.lastDecode = now
     const video = this.video
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
-    const maxWidth = 800
-    const scale = Math.min(1, maxWidth / video.videoWidth)
-    const width = Math.max(1, Math.round(video.videoWidth * scale))
-    const height = Math.max(1, Math.round(video.videoHeight * scale))
+    const { width, height } = scanDimensions(video.videoWidth, video.videoHeight)
     if (this.canvas.width !== width) this.canvas.width = width
     if (this.canvas.height !== height) this.canvas.height = height
-    const ctx = this.canvas.getContext('2d', { willReadFrequently: true })
+    const ctx = this.ctx ?? (this.ctx = this.canvas.getContext('2d', { willReadFrequently: true }))
     if (!ctx) return
     ctx.drawImage(video, 0, 0, width, height)
     let image: ImageData
@@ -146,7 +161,8 @@ export class CameraScanner {
     }
     if (this.mode === 'qr') {
       try {
-        const result = jsQR(image.data, image.width, image.height, { inversionAttempts: 'attemptBoth' })
+        // Der Sender zeigt immer dunkle Module auf hellem Grund. Das spart den zweiten Versuch.
+        const result = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' })
         if (result?.data) this.onQrText?.(result.data)
       } catch {
         // Ein kaputtes Kamerabild ist kein Grund zum Abbruch.

@@ -1,4 +1,4 @@
-import { decodeFrame, type Frame } from './protocol'
+import { decodeFrame, FRAME_OVERHEAD, type Frame } from './protocol'
 
 // Licht-Turbo: ein 92x92 Raster aus Farbkacheln.
 // Vier Magenta-Markierungen in den Ecken zeigen der Kamera das Raster.
@@ -13,7 +13,8 @@ export const TURBO_DATA_COL0 = 6
 export const TURBO_PALETTE_ROW = 4
 export const TURBO_PALETTE_COL = 6
 export const TURBO_MAX_BYTES = 1296
-export const TURBO_CHUNK_SIZE = 1200
+/** Rahmenkopf und Prüfsumme kosten 18 Bytes. Der Rest füllt die 72×72 Datenkacheln genau aus. */
+export const TURBO_CHUNK_SIZE = TURBO_MAX_BYTES - FRAME_OVERHEAD
 
 export const TURBO_COLORS: ReadonlyArray<readonly [number, number, number]> = [
   [8, 10, 14], // 0 Schwarz
@@ -162,22 +163,6 @@ export function solveHomography(src: Point[], dst: Point[]): number[] | null {
   return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1]
 }
 
-function mapPoint(h: number[], x: number, y: number): Point | null {
-  const denom = h[6] * x + h[7] * y + 1
-  if (Math.abs(denom) < 1e-9) return null
-  return {
-    x: (h[0] * x + h[1] * y + h[2]) / denom,
-    y: (h[3] * x + h[4] * y + h[5]) / denom,
-  }
-}
-
-function isMarkerPixel(r: number, g: number, b: number, relaxed = false): boolean {
-  if (relaxed) {
-    return r > 70 && b > 70 && g < 0.92 * Math.min(r, b) && r + b - 2 * g > 32
-  }
-  return r > 105 && b > 105 && g < 0.8 * Math.min(r, b) && r + b - 2 * g > 62
-}
-
 interface Component {
   area: number
   sumX: number
@@ -187,10 +172,19 @@ interface Component {
 function findMarkerComponents(image: RgbaImage, relaxed = false): Component[] {
   const { width, height, data } = image
   const mask = new Uint8Array(width * height)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4
-      if (isMarkerPixel(data[i], data[i + 1], data[i + 2], relaxed)) mask[y * width + x] = 1
+  if (relaxed) {
+    for (let p = 0, m = 0; p < data.length; p += 4, m++) {
+      const r = data[p]
+      const g = data[p + 1]
+      const b = data[p + 2]
+      if (r > 70 && b > 70 && g * 100 < 92 * (r < b ? r : b) && r + b - 2 * g > 32) mask[m] = 1
+    }
+  } else {
+    for (let p = 0, m = 0; p < data.length; p += 4, m++) {
+      const r = data[p]
+      const g = data[p + 1]
+      const b = data[p + 2]
+      if (r > 105 && b > 105 && g * 100 < 80 * (r < b ? r : b) && r + b - 2 * g > 62) mask[m] = 1
     }
   }
   const components: Component[] = []
@@ -248,29 +242,56 @@ function findMarkerComponents(image: RgbaImage, relaxed = false): Component[] {
   return components
 }
 
-function sampleRgb(image: RgbaImage, h: number[], x: number, y: number, radius: number): [number, number, number] | null {
-  const p = mapPoint(h, x, y)
-  if (!p) return null
-  const cx = Math.round(p.x)
-  const cy = Math.round(p.y)
-  let r = 0
-  let g = 0
-  let b = 0
-  let count = 0
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const ix = cx + dx
-      const iy = cy + dy
-      if (ix < 0 || iy < 0 || ix >= image.width || iy >= image.height) continue
-      const i = (iy * image.width + ix) * 4
-      r += image.data[i]
-      g += image.data[i + 1]
-      b += image.data[i + 2]
-      count++
-    }
-  }
-  if (!count) return null
-  return [r / count, g / count, b / count]
+/** Addiert einen bilinear interpolierten Farbwert aus dem Bild zur Summe in acc. */
+function accumulateBilinear(image: RgbaImage, h: number[], gx: number, gy: number, acc: Float64Array): boolean {
+  const denom = h[6] * gx + h[7] * gy + 1
+  if (Math.abs(denom) < 1e-9) return false
+  const fx = (h[0] * gx + h[1] * gy + h[2]) / denom
+  const fy = (h[3] * gx + h[4] * gy + h[5]) / denom
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return false
+  const width = image.width
+  const height = image.height
+  const x0 = Math.floor(fx)
+  const y0 = Math.floor(fy)
+  const x1 = x0 + 1
+  const y1 = y0 + 1
+  if (x1 < 0 || y1 < 0 || x0 >= width || y0 >= height) return false
+  const tx = fx - x0
+  const ty = fy - y0
+  const ix0 = x0 < 0 ? 0 : x0
+  const ix1 = x1 >= width ? width - 1 : x1
+  const iy0 = y0 < 0 ? 0 : y0
+  const iy1 = y1 >= height ? height - 1 : y1
+  const data = image.data
+  const i00 = (iy0 * width + ix0) * 4
+  const i10 = (iy0 * width + ix1) * 4
+  const i01 = (iy1 * width + ix0) * 4
+  const i11 = (iy1 * width + ix1) * 4
+  const w00 = (1 - tx) * (1 - ty)
+  const w10 = tx * (1 - ty)
+  const w01 = (1 - tx) * ty
+  const w11 = tx * ty
+  acc[0] += data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11
+  acc[1] += data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11
+  acc[2] += data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11
+  return true
+}
+
+/**
+ * Misst eine Fläche in Kachelkoordinaten: Mitte plus vier Punkte im Abstand spread.
+ * Weil die Punkte in Kacheln gemessen werden, bleibt die Messung bei kleinen und
+ * großen Rahmen gleich zuverlässig und läuft nicht in Nachbarkacheln.
+ */
+function sampleTileCluster(image: RgbaImage, h: number[], gx: number, gy: number, spread: number, acc: Float64Array): boolean {
+  acc[0] = 0
+  acc[1] = 0
+  acc[2] = 0
+  if (!accumulateBilinear(image, h, gx, gy, acc)) return false
+  if (!accumulateBilinear(image, h, gx - spread, gy, acc)) return false
+  if (!accumulateBilinear(image, h, gx + spread, gy, acc)) return false
+  if (!accumulateBilinear(image, h, gx, gy - spread, acc)) return false
+  if (!accumulateBilinear(image, h, gx, gy + spread, acc)) return false
+  return true
 }
 
 function quadArea(corners: TurboCorners): number {
@@ -338,49 +359,49 @@ export function detectTurbo(image: RgbaImage): TurboDetection {
   if (!h) return { frame: null, corners: null, markerCount: 4 }
 
   // Farbfelder aus demselben Bild lesen. So gleicht der Decoder Licht und Kamera aus.
-  const palette: Array<[number, number, number]> = []
+  const palette = new Float64Array(12)
+  const acc = new Float64Array(3)
   for (let k = 0; k < 4; k++) {
-    const sample = sampleRgb(
-      image,
-      h,
-      TURBO_CODE_OFFSET + TURBO_PALETTE_COL + 2 * k + 1,
-      TURBO_CODE_OFFSET + TURBO_PALETTE_ROW + 1,
-      2,
-    )
-    if (!sample) return { frame: null, corners: null, markerCount: 4 }
-    palette.push(sample)
+    const gx = TURBO_CODE_OFFSET + TURBO_PALETTE_COL + 2 * k + 1
+    const gy = TURBO_CODE_OFFSET + TURBO_PALETTE_ROW + 1
+    if (!sampleTileCluster(image, h, gx, gy, 0.5, acc)) return { frame: null, corners: null, markerCount: 4 }
+    palette[k * 3] = acc[0] / 5
+    palette[k * 3 + 1] = acc[1] / 5
+    palette[k * 3 + 2] = acc[2] / 5
   }
-  const paletteDistance = (a: [number, number, number], b: [number, number, number]) =>
-    (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
   // Erst wenn Schwarz und Weiß im Raster klar getrennt sind, ist es ein Turbo-Rahmen.
-  if (paletteDistance(palette[0], palette[1]) < 2500) {
+  const bw = (palette[0] - palette[3]) ** 2 + (palette[1] - palette[4]) ** 2 + (palette[2] - palette[5]) ** 2
+  if (bw < 2500) {
     return { frame: null, corners: null, markerCount: 4 }
   }
 
   const bytes = new Uint8Array(TURBO_MAX_BYTES)
-  for (let i = 0; i < TURBO_DATA_ROWS * TURBO_DATA_COLS; i++) {
-    const row = Math.floor(i / TURBO_DATA_COLS)
-    const col = i % TURBO_DATA_COLS
-    const sample = sampleRgb(
-      image,
-      h,
-      TURBO_CODE_OFFSET + TURBO_DATA_COL0 + col + 0.5,
-      TURBO_CODE_OFFSET + TURBO_DATA_ROW0 + row + 0.5,
-      1,
-    )
-    if (!sample) return { frame: null, corners, markerCount: 4 }
-    let best = 0
-    let bestDistance = Infinity
-    for (let k = 0; k < 4; k++) {
-      const d = paletteDistance(sample, palette[k])
-      if (d < bestDistance) {
-        bestDistance = d
-        best = k
+  const col0 = TURBO_CODE_OFFSET + TURBO_DATA_COL0 + 0.5
+  const row0 = TURBO_CODE_OFFSET + TURBO_DATA_ROW0 + 0.5
+  for (let row = 0; row < TURBO_DATA_ROWS; row++) {
+    const gy = row0 + row
+    for (let col = 0; col < TURBO_DATA_COLS; col++) {
+      if (!sampleTileCluster(image, h, col0 + col, gy, 0.25, acc)) {
+        return { frame: null, corners, markerCount: 4 }
       }
+      const r = acc[0]
+      const g = acc[1]
+      const b = acc[2]
+      let best = 0
+      let bestDistance = Infinity
+      for (let k = 0; k < 4; k++) {
+        const dr = r - palette[k * 3] * 5
+        const dg = g - palette[k * 3 + 1] * 5
+        const db = b - palette[k * 3 + 2] * 5
+        const d = dr * dr + dg * dg + db * db
+        if (d < bestDistance) {
+          bestDistance = d
+          best = k
+        }
+      }
+      const i = row * TURBO_DATA_COLS + col
+      bytes[i >> 2] |= best << (6 - 2 * (i & 3))
     }
-    const byteIndex = i >> 2
-    const shift = 6 - 2 * (i & 3)
-    bytes[byteIndex] |= best << shift
   }
 
   return { frame: decodeFrame(bytes), corners, markerCount: 4 }
