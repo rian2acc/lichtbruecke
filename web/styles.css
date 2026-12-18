@@ -683,6 +683,10 @@ a {
 }
 
 .how-card:nth-child(3) {
+  --accent: #d63ab5;
+}
+
+.how-card:nth-child(4) {
   --accent: #2bbd97;
 }
 
@@ -1512,7 +1516,7 @@ code {
   }
 
   .how-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
   }
 
