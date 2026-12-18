@@ -4,6 +4,7 @@ import {
   codedBitCount,
   convEncode,
   crc16ccitt,
+  FSK_SYMBOL,
   renderSoundPacket,
   resampleComplete,
   SOUND_CHUNK_SIZE,
@@ -26,7 +27,7 @@ function bytes(length: number, seed = 1): Uint8Array {
   return out
 }
 
-function makeTransfer(size = 2600, seed = 9) {
+function makeTransfer(size = 700, seed = 9) {
   return createTransferFrames(bytes(size, seed), {
     name: 'ton-test.bin',
     mime: 'application/octet-stream',
@@ -47,7 +48,7 @@ function renderSchedule(schedule: ScheduledFrame[], speed: SoundSpeed): Float32A
   return out
 }
 
-function feed(samples: Float32Array, onFrame: (frame: Frame) => void, chunk = 4096, start = 0): SoundDemodulator {
+function feed(samples: Float32Array, onFrame: (frame: Frame) => void, chunk = 2048, start = 0): SoundDemodulator {
   const demod = new SoundDemodulator({ onFrame })
   let pos = start
   let step = 0
@@ -93,9 +94,7 @@ function addNoise(x: Float32Array, snrDb: number, seed: number): Float32Array {
   power /= x.length
   const sigma = Math.sqrt(power / Math.pow(10, snrDb / 10))
   const out = new Float32Array(x.length)
-  for (let i = 0; i < x.length; i++) {
-    out[i] = x[i] + (rnd() + rnd() + rnd() + rnd() - 2) * 1.732 * sigma
-  }
+  for (let i = 0; i < x.length; i++) out[i] = x[i] + (rnd() + rnd() + rnd() + rnd() - 2) * 1.732 * sigma
   return out
 }
 
@@ -110,9 +109,9 @@ function multipath(x: Float32Array, taps: Array<[number, number]>): Float32Array
 const echo = (x: Float32Array): Float32Array =>
   multipath(x, [
     [0, 1],
-    [17, 0.4],
-    [41, -0.25],
-    [83, 0.15],
+    [37, 0.45],
+    [101, -0.3],
+    [211, 0.2],
   ])
 
 function softClip(x: Float32Array, limit: number): Float32Array {
@@ -121,14 +120,17 @@ function softClip(x: Float32Array, limit: number): Float32Array {
   return out
 }
 
-function tilt(x: Float32Array): Float32Array {
+/** Einfacher Lautsprecher-/Mikrofon-Frequenzgang: Tiefen weg, Höhen gedämpft. */
+function phoneBand(x: Float32Array): Float32Array {
   const out = new Float32Array(x.length)
-  let lp = 0
+  let hp = 0
   let prev = 0
+  let lp = 0
   for (let i = 0; i < x.length; i++) {
-    const y = x[i] - 0.55 * prev
-    prev = x[i]
-    lp += 0.8 * (y - lp)
+    const v = x[i]
+    hp = 0.92 * (hp + v - prev)
+    prev = v
+    lp += 0.28 * (hp - lp)
     out[i] = lp
   }
   return out
@@ -166,7 +168,6 @@ test('Der Viterbi-Decoder korrigiert gestörte weiche Bits', () => {
   for (let i = 0; i < info.length; i++) info[i] = ((i * 7 + 1) >> 1) & 1
   const coded = convEncode(info, '1/2')
   const llr = Float32Array.from(coded, (bit) => (bit === 0 ? 3 : -3))
-  // Acht einzelne Bits kippen: Der Code muss das wieder ausgleichen.
   for (const index of [5, 41, 97, 150, 211, 305, 402, 510]) llr[index] = -llr[index]
   const decoded = viterbiDecode(llr, info.length, '1/2')
   expect([...decoded]).toEqual([...info])
@@ -175,7 +176,7 @@ test('Der Viterbi-Decoder korrigiert gestörte weiche Bits', () => {
 // ---------- Pakete ----------
 
 test('Ton-Pakete werden in beiden Tempi fehlerfrei übertragen', () => {
-  const transfer = makeTransfer()
+  const transfer = makeTransfer(600)
   const schedule = buildFrameSchedule(transfer)
   const expected = schedule.map((entry) => decodeFrame(entry.frame)!)
   for (const speed of ['fast', 'safe'] as SoundSpeed[]) {
@@ -187,32 +188,41 @@ test('Ton-Pakete werden in beiden Tempi fehlerfrei übertragen', () => {
   }
 })
 
-test('Echo und Taktversatz werden ausgeglichen', () => {
-  const transfer = makeTransfer()
+test('Echo, Lautsprecher-Frequenzgang und Taktversatz werden ausgeglichen', () => {
+  const transfer = makeTransfer(450)
   const schedule = buildFrameSchedule(transfer)
-  const audio = clockOffset(gain(echo(renderSchedule(schedule, 'fast')), 0.5), 50)
-  const got: Frame[] = []
-  feed(audio, (frame) => got.push(frame))
-  expect(got.length).toBe(schedule.length)
+  for (const speed of ['fast', 'safe'] as SoundSpeed[]) {
+    const clean = renderSchedule(schedule, speed)
+    const audio = clockOffset(phoneBand(echo(gain(clean, 0.5))), 80)
+    const got: Frame[] = []
+    feed(audio, (frame) => got.push(frame))
+    expect(got.length).toBe(schedule.length)
+  }
 })
 
-test('Das robuste Tempo übersteht Rauschen, Verzerrung und Nachhall', () => {
-  const transfer = makeTransfer()
+test('Rauschen und Übersteuerung: Das sichere Tempo hält durch, das schnelle meist auch', () => {
+  const transfer = makeTransfer(350)
   const schedule = buildFrameSchedule(transfer)
-  const base = renderSchedule(schedule, 'safe')
-  const noisy = echo(addNoise(gain(base, 0.5), 12, 7))
+  const safeBase = phoneBand(echo(renderSchedule(schedule, 'safe')))
+  const noisy = addNoise(gain(safeBase, 0.5), 6, 11)
   const gotNoisy: Frame[] = []
   feed(noisy, (frame) => gotNoisy.push(frame))
   expect(gotNoisy.length).toBe(schedule.length)
 
-  const clipped = tilt(softClip(gain(addNoise(echo(base), 15, 3), 2.2), 0.8))
+  const clipped = softClip(gain(addNoise(phoneBand(echo(renderSchedule(schedule, 'safe'))), 12, 3), 2.5), 0.7)
   const gotClipped: Frame[] = []
   feed(clipped, (frame) => gotClipped.push(frame))
   expect(gotClipped.length).toBe(schedule.length)
+
+  const fastBase = phoneBand(echo(renderSchedule(schedule, 'fast')))
+  const fastNoisy = addNoise(gain(fastBase, 0.5), 14, 5)
+  const gotFast: Frame[] = []
+  feed(fastNoisy, (frame) => gotFast.push(frame))
+  expect(gotFast.length).toBeGreaterThanOrEqual(schedule.length - 1)
 })
 
 test('Eine ganze Datei kommt trotz Einstieg mitten im Paket an', () => {
-  const data = bytes(2600, 19)
+  const data = bytes(900, 19)
   const transfer = createTransferFrames(data, {
     name: 'foto.jpg',
     mime: 'image/jpeg',
@@ -220,13 +230,11 @@ test('Eine ganze Datei kommt trotz Einstieg mitten im Paket an', () => {
     transferId: 77,
   })
   const schedule = buildFrameSchedule(transfer)
-  const oneCycle = renderSchedule(schedule, 'fast')
-  // Zwei Runden: Der Empfänger steigt mitten im ersten Paket ein und bekommt
-  // die fehlenden Rahmen in der Wiederholung.
+  const oneCycle = renderSchedule(schedule, 'safe')
   const twoCycles = new Float32Array(oneCycle.length * 2)
   twoCycles.set(oneCycle, 0)
   twoCycles.set(oneCycle, oneCycle.length)
-  const received = echo(addNoise(gain(twoCycles, 0.5), 25, 7))
+  const received = phoneBand(echo(addNoise(gain(twoCycles, 0.5), 18, 7)))
   const collector = new FrameCollector()
   let done: ReturnType<FrameCollector['addFrame']> | null = null
   feed(
@@ -235,7 +243,7 @@ test('Eine ganze Datei kommt trotz Einstieg mitten im Paket an', () => {
       const result = collector.addFrame(frame)
       if (result.status === 'complete') done = result
     },
-    4096,
+    2048,
     Math.floor(oneCycle.length / 3),
   )
   expect(done).not.toBeNull()
@@ -245,14 +253,13 @@ test('Eine ganze Datei kommt trotz Einstieg mitten im Paket an', () => {
 })
 
 test('Ein gestörtes Paket wird verworfen, der nächste Rahmen kommt durch', () => {
-  const transfer = makeTransfer(1500)
+  const transfer = makeTransfer(500)
   const schedule = buildFrameSchedule(transfer)
-  const first = renderSoundPacket(schedule[0].frame, 'fast')
+  const first = renderSoundPacket(schedule[0].frame, 'safe')
   const secondFrame = decodeFrame(schedule[1].frame)!
-  const second = renderSoundPacket(schedule[1].frame, 'fast')
-  // Erste Hälfte des Nutzteils vom ersten Paket auf null setzen: Die Prüfsumme
-  // muss den Rahmen ablehnen. Danach kommt ein heiles Paket.
-  for (let i = Math.floor(first.length * 0.45); i < Math.floor(first.length * 0.8); i++) first[i] = 0
+  const second = renderSoundPacket(schedule[1].frame, 'safe')
+  // Mitte der Nutzdaten auf null setzen: Die Prüfsumme muss den Rahmen ablehnen.
+  for (let i = Math.floor(first.length * 0.45); i < first.length; i++) first[i] = 0
   const audio = new Float32Array(first.length + second.length)
   audio.set(first, 0)
   audio.set(second, first.length)
@@ -275,9 +282,9 @@ test('Stille und Zufallsrauschen erzeugen keine Fehlrahmen', () => {
 // ---------- Abtastraten und Kenngrößen ----------
 
 test('Abtastraten-Umrechnung erhält das Tonsignal', () => {
-  const transfer = makeTransfer(1400)
+  const transfer = makeTransfer(500)
   const schedule = buildFrameSchedule(transfer)
-  const audio = clockOffsetForTest(renderSchedule(schedule, 'fast'))
+  const audio = clockOffsetForTest(renderSchedule(schedule, 'safe'))
   const got: Frame[] = []
   feed(audio, (frame) => got.push(frame))
   expect(got.length).toBe(schedule.length)
@@ -296,7 +303,6 @@ test('Abtastraten-Umrechnung erhält das Tonsignal', () => {
   expect(got44100.length).toBe(1)
   expect(framesEqual(got44100[0], decodeFrame(schedule[0].frame)!)).toBe(true)
 
-  // Der Block-Resampler stimmt mit der direkten Umrechnung überein.
   const ramp = Float32Array.from({ length: 2000 }, (_, i) => Math.sin((i / 2000) * Math.PI * 40))
   const direct = resampleComplete(ramp, 44100, SOUND_RATE)
   const stream = new StreamResampler(44100, SOUND_RATE)
@@ -310,23 +316,20 @@ test('Abtastraten-Umrechnung erhält das Tonsignal', () => {
 })
 
 function clockOffsetForTest(x: Float32Array): Float32Array {
-  // Andere Abtastrate des Senders: 48,05 kHz statt 48 kHz, danach wieder auf 48 kHz gebracht.
-  return resampleComplete(resampleComplete(x, SOUND_RATE, SOUND_RATE + 50), SOUND_RATE + 50, SOUND_RATE)
+  return resampleComplete(resampleComplete(x, SOUND_RATE, SOUND_RATE + 60), SOUND_RATE + 60, SOUND_RATE)
 }
 
 test('Die Kenngrößen für Tempo, Dauer und Rate passen', () => {
   const fast = soundRate('fast')
   const safe = soundRate('safe')
-  expect(fast).toBeGreaterThan(1800)
-  expect(fast).toBeLessThan(2000)
-  expect(safe).toBeGreaterThan(950)
-  expect(safe).toBeLessThan(1100)
-  expect(fast / safe).toBeGreaterThan(1.7)
-  expect(soundRate('fast') * 8).toBeGreaterThan(14000)
+  expect(fast).toBeGreaterThan(safe * 1.2)
+  expect(safe).toBeGreaterThan(10)
+  expect(fast).toBeLessThan(45)
+  expect(SOUND_RATE / FSK_SYMBOL).toBeGreaterThan(30)
   const frameLen = 14 + SOUND_CHUNK_SIZE + 4
   const duration = soundPacketDuration(frameLen, 'fast')
-  expect(duration).toBeGreaterThan(0.5)
-  expect(duration).toBeLessThan(0.56)
+  expect(duration).toBeGreaterThan(20)
+  expect(duration).toBeLessThan(60)
   expect(Math.round(duration * SOUND_RATE) % 1).toBe(0)
   expect(() => renderSoundPacket(new Uint8Array(5000), 'fast')).toThrow()
   expect(() => renderSoundPacket(new Uint8Array(0), 'fast')).toThrow()

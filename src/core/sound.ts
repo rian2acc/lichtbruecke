@@ -3,69 +3,25 @@ import { decodeFrame, type Frame } from './protocol'
 /**
  * Datenübertragung über Ton (Lautsprecher → Mikrofon).
  *
- * Der Sender spielt OFDM-Symbole im hörbaren Band (ca. 0,84–9,75 kHz).
- * Jedes Paket ist in sich abgeschlossen: Präambel zur Erkennung, Trainingssymbol
- * für den Kanal, ein geschütztes Kopfsymbol mit Länge und Tempo, danach die
- * Nutzdaten mit Faltungsfehlercode. So kann der Empfänger jederzeit einsteigen.
+ * Der Sender spielt kurze Blöcke aus 16 Tönen zwischen 750 Hz und 3560 Hz.
+ * Vier Gruppen mit je vier Tönen tragen zusammen 8 Bit pro Takt (26,7 ms).
+ * Der Empfänger misst nur die Energie der Töne; er braucht keine Phase und
+ * kommt deshalb mit Lautsprecher-Resonanzen, Nachhall und Raumecho zurecht.
+ *
+ * Jedes Paket beginnt mit einem Ton-Leader (A-B-A-B), acht festen
+ * Prüftakten, einem doppelten Kopf (Länge, Tempo, CRC16) und den mit einem
+ * Faltungsfehlercode geschützten Nutzdaten. So kann der Empfänger jederzeit
+ * einsteigen.
  */
 
 export const SOUND_RATE = 48000
 export const SOUND_CHUNK_SIZE = 1024
 export const SOUND_MAX_FRAME_BYTES = 4096
 
-export const FFT_N = 512
-export const CP_LEN = 128
-export const SYM_LEN = FFT_N + CP_LEN
-export const BIN_LO = 9
-export const BIN_HI = 104
-export const CARRIER_COUNT = BIN_HI - BIN_LO + 1
-export const GAP_LEN = 480
-
-/** Verstärkung der OFDM-Symbole. So bleiben die Spitzen unter der Vollaussteuerung. */
-const SCALE = 2.0
-
 export type SoundSpeed = 'fast' | 'safe'
 export type FecRate = '1/2' | '2/3' | '3/4'
-type Constellation = 'qpsk' | 'qam16'
 
-interface SpeedSpec {
-  rate: FecRate
-  constellation: Constellation
-  bitsPerCarrier: number
-}
-
-const SPEED_SPECS: Record<SoundSpeed, SpeedSpec> = {
-  fast: { rate: '3/4', constellation: 'qam16', bitsPerCarrier: 4 },
-  safe: { rate: '3/4', constellation: 'qpsk', bitsPerCarrier: 2 },
-}
-
-// ---------- Hilfsfunktionen ----------
-
-function parity7(x: number): number {
-  x ^= x >> 4
-  x ^= x >> 2
-  x ^= x >> 1
-  return x & 1
-}
-
-function makePrng(seed: number): () => number {
-  let s = (seed >>> 0) || 1
-  return () => {
-    s ^= s << 13
-    s >>>= 0
-    s ^= s >>> 17
-    s ^= s << 5
-    s >>>= 0
-    return s
-  }
-}
-
-function makeSigns(seed: number, count: number): Float64Array {
-  const next = makePrng(seed)
-  const out = new Float64Array(count)
-  for (let i = 0; i < count; i++) out[i] = (next() & 1) === 0 ? 1 : -1
-  return out
-}
+// ---------- Prüfsumme und Faltungsfehlercode ----------
 
 export function crc16ccitt(data: Uint8Array): number {
   let crc = 0xffff
@@ -77,6 +33,13 @@ export function crc16ccitt(data: Uint8Array): number {
     }
   }
   return crc
+}
+
+function parity7(x: number): number {
+  x ^= x >> 4
+  x ^= x >> 2
+  x ^= x >> 1
+  return x & 1
 }
 
 function bytesToBits(bytes: Uint8Array): Uint8Array {
@@ -97,8 +60,6 @@ function bitsToBytes(bits: Uint8Array, byteLength: number): Uint8Array {
   }
   return bytes
 }
-
-// ---------- Faltungsfehlercode ----------
 
 const GEN1 = 0o171 & 0x7f
 const GEN2 = 0o133 & 0x7f
@@ -195,208 +156,96 @@ export function viterbiDecode(llrs: ArrayLike<number>, infoBitCount: number, rat
   return bits.subarray(0, infoBitCount)
 }
 
-// ---------- FFT und OFDM-Symbole ----------
+// ---------- FSK: 4 Gruppen mit je 4 Tönen = 16 Töne, 8 Bit pro Takt ----------
 
-export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
-  const n = re.length
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1
-    for (; j & bit; bit >>= 1) j ^= bit
-    j ^= bit
-    if (i < j) {
-      let t = re[i]
-      re[i] = re[j]
-      re[j] = t
-      t = im[i]
-      im[i] = im[j]
-      im[j] = t
-    }
-  }
-  const twoPi = Math.PI * 2
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = (inverse ? twoPi : -twoPi) / len
-    const wr = Math.cos(ang)
-    const wi = Math.sin(ang)
-    const half = len >> 1
-    for (let i = 0; i < n; i += len) {
-      let cr = 1
-      let ci = 0
-      for (let k = 0; k < half; k++) {
-        const a = i + k
-        const b = a + half
-        const tr = re[b] * cr - im[b] * ci
-        const ti = re[b] * ci + im[b] * cr
-        re[b] = re[a] - tr
-        im[b] = im[a] - ti
-        re[a] += tr
-        im[a] += ti
-        const ncr = cr * wr - ci * wi
-        ci = cr * wi + ci * wr
-        cr = ncr
-      }
-    }
-  }
-  if (inverse) {
-    for (let i = 0; i < n; i++) {
-      re[i] /= n
-      im[i] /= n
-    }
-  }
-}
+export const FSK_FFT = 1024
+export const FSK_GUARD = 256
+export const FSK_SYMBOL = FSK_FFT + FSK_GUARD
+const TONE_SPACING = 4
+const BASE_BIN = 16
+const TONE_COUNT = 16
+const GROUP_COUNT = 4
+const TONE_BINS: number[] = Array.from({ length: TONE_COUNT }, (_, i) => BASE_BIN + i * TONE_SPACING)
+/** Grau-Code: Zwei Bit wählen einen von vier Tönen. */
+const GRAY = [0, 1, 3, 2]
+const TONE_AMP = 0.22
+const EDGE_FADE = 48
 
-/** Baut aus den positiven Frequenzbins ein reales OFDM-Symbol mit Schutzintervall. */
-function synthesizeSymbol(specRe: Float64Array, specIm: Float64Array): Float32Array {
-  const re = new Float64Array(FFT_N)
-  const im = new Float64Array(FFT_N)
-  for (let k = BIN_LO; k <= BIN_HI; k++) {
-    re[k] = specRe[k]
-    im[k] = specIm[k]
-    re[FFT_N - k] = specRe[k]
-    im[FFT_N - k] = -specIm[k]
-  }
-  fft(re, im, true)
-  const out = new Float32Array(SYM_LEN)
-  for (let i = 0; i < CP_LEN; i++) out[i] = re[FFT_N - CP_LEN + i] * SCALE
-  for (let i = 0; i < FFT_N; i++) out[CP_LEN + i] = re[i] * SCALE
-  return out
-}
-
-// ---------- Feste Folgen (Sender und Empfänger kennen sie) ----------
-
-export const PILOT_POSITIONS: readonly number[] = (() => {
-  const list: number[] = []
-  for (let c = 0; c < CARRIER_COUNT; c += 6) list.push(c)
-  if (list[list.length - 1] !== CARRIER_COUNT - 1) list.push(CARRIER_COUNT - 1)
-  return list
-})()
-
-export const DATA_POSITIONS: readonly number[] = (() => {
-  const pilots = new Set(PILOT_POSITIONS)
-  const list: number[] = []
-  for (let c = 0; c < CARRIER_COUNT; c++) if (!pilots.has(c)) list.push(c)
-  return list
-})()
-
-export const DATA_COUNT = DATA_POSITIONS.length
-
-const TRAIN_SIGNS = makeSigns(0x51a7c0de, CARRIER_COUNT)
-const PILOT_SIGNS = makeSigns(0x02f6e2b1, PILOT_POSITIONS.length)
-const PREAMBLE_EVEN_BINS: number[] = []
-for (let k = BIN_LO; k <= BIN_HI; k++) if (k % 2 === 0) PREAMBLE_EVEN_BINS.push(k)
-const PREAMBLE_SIGNS = makeSigns(0x7a11c0de, PREAMBLE_EVEN_BINS.length)
-
-const PREAMBLE_FULL = (() => {
-  const re = new Float64Array(FFT_N)
-  const im = new Float64Array(FFT_N)
-  for (let i = 0; i < PREAMBLE_EVEN_BINS.length; i++) re[PREAMBLE_EVEN_BINS[i]] = PREAMBLE_SIGNS[i]
-  return synthesizeSymbol(re, im)
-})()
-
-const TRAIN_FULL = (() => {
-  const re = new Float64Array(FFT_N)
-  const im = new Float64Array(FFT_N)
-  for (let c = 0; c < CARRIER_COUNT; c++) re[BIN_LO + c] = TRAIN_SIGNS[c]
-  return synthesizeSymbol(re, im)
-})()
-
-/** Reiner Trainingsblock (512 Samples) als Suchmuster für die Feinabstimmung. */
-const TRAIN_BODY = new Float64Array(FFT_N)
-for (let i = 0; i < FFT_N; i++) TRAIN_BODY[i] = TRAIN_FULL[CP_LEN + i]
-const TRAIN_BODY_ENERGY = (() => {
-  let sum = 0
-  for (let i = 0; i < FFT_N; i++) sum += TRAIN_BODY[i] * TRAIN_BODY[i]
-  return sum
-})()
-
-// ---------- Interleaver und QAM ----------
-
-const permCache = new Map<number, Uint16Array>()
-
-function slotPermutation(count: number): Uint16Array {
-  const cached = permCache.get(count)
-  if (cached) return cached
-  const perm = new Uint16Array(count)
-  for (let i = 0; i < count; i++) perm[i] = i
-  const next = makePrng(0x9e3779b1 ^ (count * 2654435761))
-  for (let i = count - 1; i > 0; i--) {
-    const j = next() % (i + 1)
-    const t = perm[i]
-    perm[i] = perm[j]
-    perm[j] = t
-  }
-  permCache.set(count, perm)
-  return perm
-}
-
-function interleaveBits(coded: Uint8Array, nSyms: number, slots: number): Uint8Array {
-  const padded = new Uint8Array(nSyms * slots)
-  padded.set(coded)
-  const perm = slotPermutation(slots)
-  const tx = new Uint8Array(nSyms * slots)
-  for (let i = 0; i < padded.length; i++) {
-    const col = Math.floor(i / nSyms)
-    const row = i - col * nSyms
-    tx[row * slots + perm[col]] = padded[i]
-  }
-  return tx
-}
-
-function deinterleaveLlrs(rx: Float32Array, codedLen: number, nSyms: number, slots: number): Float32Array {
-  const perm = slotPermutation(slots)
-  const out = new Float32Array(codedLen)
-  for (let i = 0; i < codedLen; i++) {
-    const col = Math.floor(i / nSyms)
-    const row = i - col * nSyms
-    out[i] = rx[row * slots + perm[col]]
-  }
-  return out
-}
-
-const QAM16_LEVELS = [3, 1, -3, -1]
-
-function qam16Level(b0: number, b1: number): number {
-  return QAM16_LEVELS[(b0 << 1) | b1]
-}
-
-function buildSymbol(constellation: Constellation, bits: Uint8Array): Float32Array {
-  const re = new Float64Array(FFT_N)
-  const im = new Float64Array(FFT_N)
-  for (let j = 0; j < PILOT_POSITIONS.length; j++) re[BIN_LO + PILOT_POSITIONS[j]] = PILOT_SIGNS[j]
-  let pos = 0
-  const nextBit = () => (pos < bits.length ? bits[pos++] : 0)
-  for (let d = 0; d < DATA_COUNT; d++) {
-    const bin = BIN_LO + DATA_POSITIONS[d]
-    if (constellation === 'qpsk') {
-      const b0 = nextBit()
-      const b1 = nextBit()
-      re[bin] = b0 ? -1 : 1
-      im[bin] = b1 ? -1 : 1
-    } else {
-      const b0 = nextBit()
-      const b1 = nextBit()
-      const b2 = nextBit()
-      const b3 = nextBit()
-      re[bin] = qam16Level(b0, b1)
-      im[bin] = qam16Level(b2, b3)
-    }
-  }
-  return synthesizeSymbol(re, im)
-}
-
-function llrQam16Level(v: number): [number, number] {
-  const d = (a: number) => a * a
-  const b0zero = Math.min(d(v - 3), d(v - 1))
-  const b0one = Math.min(d(v + 3), d(v + 1))
-  const b1zero = Math.min(d(v - 3), d(v + 3))
-  const b1one = Math.min(d(v - 1), d(v + 1))
-  return [(b0one - b0zero) * 0.25, (b1one - b1zero) * 0.25]
-}
-
-// ---------- Kopfsymbol (Länge und Tempo) ----------
-
+const LEADER_SEG = 960
+const LEADER_SEGS = 4
+const LEADER_LEN = LEADER_SEG * LEADER_SEGS
+const LEADER_BINS = [25, 50]
+const GAP_LEN = 480
+const PILOT_SYMBOLS = 8
 const HEADER_MAGIC = 0x54
 const HEADER_BYTES = 6
 const HEADER_INFO_BITS = HEADER_BYTES * 8
+const HEADER_CODED_BITS = codedBitCount(HEADER_INFO_BITS, '1/2')
+const HEADER_SYMBOLS = Math.ceil(HEADER_CODED_BITS / 8)
+const HEADER_COPIES = 2
+
+const TONE_WAVES: Float32Array[] = TONE_BINS.map((bin) => {
+  const w = (2 * Math.PI * bin) / FSK_FFT
+  const wave = new Float32Array(FSK_FFT)
+  for (let i = 0; i < FSK_FFT; i++) wave[i] = Math.cos(w * i)
+  return wave
+})
+
+const LEADER_WAVES: Float32Array[] = LEADER_BINS.map((bin) => {
+  const w = (2 * Math.PI * bin) / FSK_FFT
+  const wave = new Float32Array(LEADER_SEG)
+  for (let i = 0; i < LEADER_SEG; i++) wave[i] = 0.38 * Math.cos(w * i)
+  for (let i = 0; i < 32; i++) {
+    const k = (i + 1) / 32
+    wave[i] *= k
+    wave[LEADER_SEG - 1 - i] *= k
+  }
+  return wave
+})
+
+function pilotValues(s: number, g: number): number {
+  return (s + 2 * g + (s >> 1)) & 3
+}
+
+function symbolFromValues(values: number[]): Float32Array {
+  const out = new Float32Array(FSK_SYMBOL)
+  for (let g = 0; g < GROUP_COUNT; g++) {
+    const wave = TONE_WAVES[g * 4 + GRAY[values[g]]]
+    for (let i = 0; i < FSK_FFT; i++) out[i] += TONE_AMP * wave[i]
+  }
+  for (let i = 0; i < EDGE_FADE; i++) {
+    const k = (i + 1) / EDGE_FADE
+    out[i] *= k
+    out[FSK_FFT - 1 - i] *= k
+  }
+  return out
+}
+
+function symbolFromBits(bits: ArrayLike<number>, offset: number): Float32Array {
+  const values: number[] = []
+  for (let g = 0; g < GROUP_COUNT; g++) values.push(((bits[offset + 2 * g] & 1) << 1) | (bits[offset + 2 * g + 1] & 1))
+  return symbolFromValues(values)
+}
+
+function interleaveBits(coded: ArrayLike<number>, symbols: number): Uint8Array {
+  const out = new Uint8Array(symbols * 8)
+  for (let i = 0; i < coded.length; i++) {
+    const row = i % symbols
+    const col = Math.floor(i / symbols)
+    if (col < 8) out[row * 8 + col] = coded[i] & 1
+  }
+  return out
+}
+
+function deinterleave(rx: Float32Array, codedLen: number, symbols: number): Float32Array {
+  const out = new Float32Array(codedLen)
+  for (let i = 0; i < codedLen; i++) {
+    const row = i % symbols
+    const col = Math.floor(i / symbols)
+    out[i] = rx[row * 8 + col] ?? 0
+  }
+  return out
+}
 
 function encodeHeader(payloadLen: number, speed: SoundSpeed): Uint8Array {
   const out = new Uint8Array(HEADER_BYTES)
@@ -410,36 +259,20 @@ function encodeHeader(payloadLen: number, speed: SoundSpeed): Uint8Array {
   return out
 }
 
-function buildHeaderSymbol(payloadLen: number, speed: SoundSpeed): Float32Array {
-  const bits = bytesToBits(encodeHeader(payloadLen, speed))
-  const coded = convEncode(bits, '1/2')
-  return buildSymbol('qpsk', coded)
-}
-
-// ---------- Paket bauen ----------
-
-interface PayloadLayout {
-  rate: FecRate
-  constellation: Constellation
-  slots: number
-}
-
-function payloadLayout(speed: SoundSpeed): PayloadLayout {
-  const spec = SPEED_SPECS[speed]
-  return { rate: spec.rate, constellation: spec.constellation, slots: DATA_COUNT * spec.bitsPerCarrier }
+function payloadRate(speed: SoundSpeed): FecRate {
+  return speed === 'fast' ? '3/4' : '1/2'
 }
 
 function payloadSymbolCount(payloadLen: number, speed: SoundSpeed): number {
-  const layout = payloadLayout(speed)
-  return Math.ceil(codedBitCount(payloadLen * 8, layout.rate) / layout.slots)
+  return Math.ceil(codedBitCount(payloadLen * 8, payloadRate(speed)) / 8)
 }
 
-function fadeOutEnd(out: Float32Array, start: number, count: number): void {
-  for (let i = 0; i < count; i++) out[start + i] *= 1 - (i + 1) / count
+function packetHeaderStart(): number {
+  return LEADER_LEN + GAP_LEN + PILOT_SYMBOLS * FSK_SYMBOL
 }
 
-function fadeInStart(out: Float32Array, count: number): void {
-  for (let i = 0; i < count; i++) out[i] *= (i + 1) / count
+function packetPayloadStart(): number {
+  return packetHeaderStart() + HEADER_COPIES * HEADER_SYMBOLS * FSK_SYMBOL
 }
 
 /** Baut das komplette Tonsignal für einen Protokollrahmen (48 kHz, mono). */
@@ -447,38 +280,50 @@ export function renderSoundPacket(frameBytes: Uint8Array, speed: SoundSpeed = 'f
   if (frameBytes.length < 1 || frameBytes.length > SOUND_MAX_FRAME_BYTES) {
     throw new Error('Der Rahmen passt nicht in den Ton-Modus.')
   }
-  const layout = payloadLayout(speed)
-  const coded = convEncode(bytesToBits(frameBytes), layout.rate)
-  const nSyms = Math.ceil(coded.length / layout.slots)
-  const txBits = interleaveBits(coded, nSyms, layout.slots)
-  const total = SYM_LEN * (3 + nSyms) + GAP_LEN
+  const rate = payloadRate(speed)
+  const coded = convEncode(bytesToBits(frameBytes), rate)
+  const symbols = Math.ceil(coded.length / 8)
+  const total = packetPayloadStart() + symbols * FSK_SYMBOL + GAP_LEN
   const out = new Float32Array(total)
+
   let off = 0
-  out.set(PREAMBLE_FULL, off)
-  off += SYM_LEN
-  out.set(TRAIN_FULL, off)
-  off += SYM_LEN
-  out.set(buildHeaderSymbol(frameBytes.length, speed), off)
-  off += SYM_LEN
-  for (let s = 0; s < nSyms; s++) {
-    out.set(buildSymbol(layout.constellation, txBits.subarray(s * layout.slots, (s + 1) * layout.slots)), off)
-    off += SYM_LEN
+  for (let k = 0; k < LEADER_SEGS; k++) {
+    out.set(LEADER_WAVES[k % 2], off)
+    off += LEADER_SEG
   }
-  // Weiche Kanten gegen Knacken am Anfang und Ende des letzten Datensymbols.
-  fadeInStart(out, 48)
-  fadeOutEnd(out, off, 48)
+  off += GAP_LEN
+  for (let s = 0; s < PILOT_SYMBOLS; s++) {
+    const values: number[] = []
+    for (let g = 0; g < GROUP_COUNT; g++) values.push(pilotValues(s, g))
+    out.set(symbolFromValues(values), off)
+    off += FSK_SYMBOL
+  }
+  const headerBits = bytesToBits(encodeHeader(frameBytes.length, speed))
+  const headerCoded = convEncode(headerBits, '1/2')
+  const headerTx = interleaveBits(headerCoded, HEADER_SYMBOLS)
+  for (let copy = 0; copy < HEADER_COPIES; copy++) {
+    for (let s = 0; s < HEADER_SYMBOLS; s++) {
+      out.set(symbolFromBits(headerTx, s * 8), off)
+      off += FSK_SYMBOL
+    }
+  }
+  const txBits = interleaveBits(coded, symbols)
+  for (let s = 0; s < symbols; s++) {
+    out.set(symbolFromBits(txBits, s * 8), off)
+    off += FSK_SYMBOL
+  }
   return out
 }
 
 export function soundPacketSamples(frameLen: number, speed: SoundSpeed): number {
-  return SYM_LEN * (3 + payloadSymbolCount(frameLen, speed)) + GAP_LEN
+  return packetPayloadStart() + payloadSymbolCount(frameLen, speed) * FSK_SYMBOL + GAP_LEN
 }
 
 export function soundPacketDuration(frameLen: number, speed: SoundSpeed): number {
   return soundPacketSamples(frameLen, speed) / SOUND_RATE
 }
 
-/** Ungefähre Nutzdatenrate in Bytes pro Sekunde für Datenrahmen. */
+/** Ungefähre Nutzdatenrate in Bytes pro Sekunde für Datenrahmen (mit Paketkopf). */
 export function soundRate(speed: SoundSpeed): number {
   const frameLen = 14 + SOUND_CHUNK_SIZE + 4
   return SOUND_CHUNK_SIZE / soundPacketDuration(frameLen, speed)
@@ -540,12 +385,78 @@ export class StreamResampler {
 
 // ---------- Empfänger ----------
 
-const CORR_WINDOW = 256
-const TRIGGER = 0.38
-const MIN_ENERGY = 0.0004
-const SEARCH_RADIUS = 384
-const HEADER_LOOKAHEAD = 2450
-const SMOOTH_ALPHA = 0.5
+const FFT_N = FSK_FFT
+function fft(re: Float64Array, im: Float64Array, inverse = false): void {
+  const n = re.length
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) {
+      let t = re[i]
+      re[i] = re[j]
+      re[j] = t
+      t = im[i]
+      im[i] = im[j]
+      im[j] = t
+    }
+  }
+  const twoPi = Math.PI * 2
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (inverse ? twoPi : -twoPi) / len
+    const wr = Math.cos(ang)
+    const wi = Math.sin(ang)
+    const half = len >> 1
+    for (let i = 0; i < n; i += len) {
+      let cr = 1
+      let ci = 0
+      for (let k = 0; k < half; k++) {
+        const a = i + k
+        const b = a + half
+        const tr = re[b] * cr - im[b] * ci
+        const ti = re[b] * ci + im[b] * cr
+        re[b] = re[a] - tr
+        im[b] = im[a] - ti
+        re[a] += tr
+        im[a] += ti
+        const ncr = cr * wr - ci * wi
+        ci = cr * wi + ci * wr
+        cr = ncr
+      }
+    }
+  }
+  if (inverse) {
+    for (let i = 0; i < n; i++) {
+      re[i] /= n
+      im[i] /= n
+    }
+  }
+}
+
+const HANN = Float64Array.from({ length: FSK_FFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FSK_FFT - 1)))
+const LEADER_TABLES: Array<{ cos: Float64Array; sin: Float64Array }> = LEADER_BINS.map((bin) => {
+  const w = (2 * Math.PI * bin) / FSK_FFT
+  const cos = new Float64Array(LEADER_SEG)
+  const sin = new Float64Array(LEADER_SEG)
+  for (let i = 0; i < LEADER_SEG; i++) {
+    cos[i] = Math.cos(w * i)
+    sin[i] = Math.sin(w * i)
+  }
+  return { cos, sin }
+})
+
+const LEADER_HOP = 120
+const PILOT_GROUP_MATCH_MIN = 24
+const LLR_CLAMP = 8
+
+interface PendingPacket {
+  payloadStart: number
+  speed: SoundSpeed
+  payloadLen: number
+  symbols: number
+  rx: Float32Array
+  decoded: number
+}
 
 export interface SoundDemodulatorOptions {
   onFrame: (frame: Frame) => void
@@ -553,40 +464,10 @@ export interface SoundDemodulatorOptions {
   onPacket?: (info: { ok: boolean }) => void
 }
 
-interface PendingPacket {
-  candidate: number
-  dPeak: number
-  speed: SoundSpeed
-  payloadLen: number
-  nSyms: number
-  needEnd: number
-}
-
-interface ChannelEstimate {
-  hre: Float64Array
-  him: Float64Array
-}
-
-interface ResidualTracker {
-  re: Float64Array
-  im: Float64Array
-  ready: boolean
-}
-
-interface HeaderResult {
-  dPeak: number
-  speed: SoundSpeed
-  payloadLen: number
-}
-
 export class SoundDemodulator {
   private buf = new Float32Array(65536)
   private len = 0
   private scanPos = 0
-  private p = 0
-  private e1 = 0
-  private e2 = 0
-  private sumsValidAt = -1
   private pending: PendingPacket | null = null
   private readonly onFrame: (frame: Frame) => void
   private readonly onPacket?: (info: { ok: boolean }) => void
@@ -599,306 +480,224 @@ export class SoundDemodulator {
   reset(): void {
     this.len = 0
     this.scanPos = 0
-    this.sumsValidAt = -1
     this.pending = null
   }
 
   push(samples: Float32Array): void {
     if (!samples.length) return
-    this.ensure(this.len + samples.length)
+    if (this.len + samples.length > this.buf.length) {
+      let size = this.buf.length * 2
+      while (size < this.len + samples.length) size *= 2
+      const next = new Float32Array(size)
+      next.set(this.buf.subarray(0, this.len))
+      this.buf = next
+    }
     this.buf.set(samples, this.len)
     this.len += samples.length
     this.process()
-    this.maybeCompact()
-  }
-
-  private ensure(capacity: number): void {
-    if (capacity <= this.buf.length) return
-    let size = this.buf.length * 2
-    while (size < capacity) size *= 2
-    const next = new Float32Array(size)
-    next.set(this.buf.subarray(0, this.len))
-    this.buf = next
-  }
-
-  private maybeCompact(): void {
-    if (this.pending) return
-    if (this.scanPos < 48000) return
-    const start = Math.min(this.scanPos, this.len)
-    const remaining = this.len - start
-    this.buf.copyWithin(0, start, this.len)
-    this.len = remaining
-    this.scanPos = 0
-    this.sumsValidAt = -1
-  }
-
-  private computeSums(pos: number): void {
-    const b = this.buf
-    let p = 0
-    let e1 = 0
-    let e2 = 0
-    for (let i = 0; i < CORR_WINDOW; i++) {
-      const a = b[pos + i]
-      const c = b[pos + i + CORR_WINDOW]
-      p += a * c
-      e1 += a * a
-      e2 += c * c
+    if (!this.pending && this.scanPos > 48000 * 2) {
+      const keep = this.len - this.scanPos
+      this.buf.copyWithin(0, this.scanPos, this.len)
+      this.len = Math.max(0, keep)
+      this.scanPos = 0
     }
-    this.p = p
-    this.e1 = e1
-    this.e2 = e2
-    this.sumsValidAt = pos
   }
 
-  private advanceSums(pos: number): void {
+  private leaderPower(start: number, tone: 0 | 1): number {
+    const { cos, sin } = LEADER_TABLES[tone]
     const b = this.buf
-    const a0 = b[pos - 1]
-    const a1 = b[pos + CORR_WINDOW - 1]
-    const a2 = b[pos + 2 * CORR_WINDOW - 1]
-    this.p += a1 * (a2 - a0)
-    this.e1 += a1 * a1 - a0 * a0
-    this.e2 += a2 * a2 - a1 * a1
-    this.sumsValidAt = pos
+    let re = 0
+    let im = 0
+    for (let i = 0; i < LEADER_SEG; i++) {
+      const v = b[start + i]
+      re += v * cos[i]
+      im += v * sin[i]
+    }
+    return re * re + im * im
+  }
+
+  private leaderAt(pos: number): boolean {
+    if (pos + LEADER_LEN > this.len) return false
+    for (let k = 0; k < LEADER_SEGS; k++) {
+      const expected: 0 | 1 = k % 2 === 0 ? 0 : 1
+      const eA = this.leaderPower(pos + k * LEADER_SEG, 0)
+      const eB = this.leaderPower(pos + k * LEADER_SEG, 1)
+      const good = expected === 0 ? eA : eB
+      const other = expected === 0 ? eB : eA
+      if (!(good > 2.5 * other + 1e-12) || good < 1e-4) return false
+    }
+    return true
+  }
+
+  private toneEnergies(start: number): Float64Array {
+    const re = new Float64Array(FFT_N)
+    const im = new Float64Array(FFT_N)
+    const b = this.buf
+    for (let i = 0; i < FFT_N; i++) re[i] = b[start + i] * HANN[i]
+    fft(re, im, false)
+    const energies = new Float64Array(TONE_COUNT)
+    for (let t = 0; t < TONE_COUNT; t++) {
+      const k = TONE_BINS[t]
+      energies[t] = re[k] * re[k] + im[k] * im[k]
+    }
+    return energies
+  }
+
+  private pilotScore(start: number, symbols: number): number {
+    let score = 0
+    for (let s = 0; s < symbols; s++) {
+      const e = this.toneEnergies(start + s * FSK_SYMBOL)
+      for (let g = 0; g < GROUP_COUNT; g++) {
+        const base = g * 4
+        const want = base + GRAY[pilotValues(s, g)]
+        const total = e[base] + e[base + 1] + e[base + 2] + e[base + 3]
+        score += e[want] - (total - e[want]) / 3
+      }
+    }
+    return score
+  }
+
+  private pilotMatches(start: number): number {
+    let matches = 0
+    for (let s = 0; s < PILOT_SYMBOLS; s++) {
+      const e = this.toneEnergies(start + s * FSK_SYMBOL)
+      for (let g = 0; g < GROUP_COUNT; g++) {
+        const base = g * 4
+        let best = 0
+        for (let j = 1; j < 4; j++) if (e[base + j] > e[base + best]) best = j
+        if (base + best === base + GRAY[pilotValues(s, g)]) matches++
+      }
+    }
+    return matches
+  }
+
+  private symbolLlrs(e: Float64Array, out: Float32Array, offset: number): void {
+    for (let g = 0; g < GROUP_COUNT; g++) {
+      const base = g * 4
+      const e0 = e[base]
+      const e1 = e[base + 1]
+      const e2 = e[base + 2]
+      const e3 = e[base + 3]
+      const floor = 0.02 * (e0 + e1 + e2 + e3) + 1e-12
+      const l0 = Math.log((e0 + e1 + floor) / (e2 + e3 + floor))
+      const l1 = Math.log((e0 + e3 + floor) / (e1 + e2 + floor))
+      out[offset + 2 * g] = Math.max(-LLR_CLAMP, Math.min(LLR_CLAMP, l0))
+      out[offset + 2 * g + 1] = Math.max(-LLR_CLAMP, Math.min(LLR_CLAMP, l1))
+    }
+  }
+
+  private trySyncHeaders(base: number): { pilotStart: number; speed: SoundSpeed; payloadLen: number } | null {
+    const coarse = base + LEADER_LEN + GAP_LEN
+    let best = coarse
+    let bestScore = -Infinity
+    for (let d = -LEADER_SEG; d <= LEADER_SEG; d += 16) {
+      const p = coarse + d
+      if (p < 0 || p + 3 * FSK_SYMBOL > this.len) continue
+      const score = this.pilotScore(p, 3)
+      if (score > bestScore) {
+        bestScore = score
+        best = p
+      }
+    }
+    if (bestScore <= 0) return null
+    let refined = best
+    let refinedScore = -Infinity
+    for (let d = -16; d <= 16; d += 4) {
+      const p = best + d
+      if (p < 0 || p + PILOT_SYMBOLS * FSK_SYMBOL > this.len) continue
+      const score = this.pilotScore(p, PILOT_SYMBOLS)
+      if (score > refinedScore) {
+        refinedScore = score
+        refined = p
+      }
+    }
+    if (refinedScore <= 0) return null
+    if (this.pilotMatches(refined) < PILOT_GROUP_MATCH_MIN) return null
+
+    const headerStart = refined + PILOT_SYMBOLS * FSK_SYMBOL
+    const codedLen = HEADER_CODED_BITS
+    for (let copy = 0; copy < HEADER_COPIES; copy++) {
+      const copyStart = headerStart + copy * HEADER_SYMBOLS * FSK_SYMBOL
+      if (copyStart + HEADER_SYMBOLS * FSK_SYMBOL > this.len) continue
+      const rx = new Float32Array(HEADER_SYMBOLS * 8)
+      for (let s = 0; s < HEADER_SYMBOLS; s++) {
+        const e = this.toneEnergies(copyStart + s * FSK_SYMBOL)
+        this.symbolLlrs(e, rx, s * 8)
+      }
+      const llrs = deinterleave(rx, codedLen, HEADER_SYMBOLS)
+      const bits = viterbiDecode(llrs, HEADER_INFO_BITS, '1/2')
+      const header = bitsToBytes(bits, HEADER_BYTES)
+      if (header[0] !== HEADER_MAGIC) continue
+      const flag = header[1]
+      if (flag !== 0 && flag !== 1) continue
+      const payloadLen = (header[2] << 8) | header[3]
+      if (payloadLen < 1 || payloadLen > SOUND_MAX_FRAME_BYTES) continue
+      const crc = crc16ccitt(header.subarray(0, 4))
+      if (((header[4] << 8) | header[5]) !== crc) continue
+      return { pilotStart: refined, speed: flag === 0 ? 'fast' : 'safe', payloadLen }
+    }
+    return null
+  }
+
+  private decodePayload(pend: PendingPacket): Frame | null {
+    const rate = payloadRate(pend.speed)
+    const infoBits = pend.payloadLen * 8
+    const codedLen = codedBitCount(infoBits, rate)
+    const llrs = deinterleave(pend.rx, codedLen, pend.symbols)
+    const bits = viterbiDecode(llrs, infoBits, rate)
+    const bytes = bitsToBytes(bits, pend.payloadLen)
+    return decodeFrame(bytes)
   }
 
   private process(): void {
     for (;;) {
       if (this.pending) {
-        if (this.len < this.pending.needEnd) return
         const pend = this.pending
+        // Symbole Stück für Stück auswerten, damit ein großer Rahmen den
+        // Audio-Thread nicht auf einmal blockiert.
+        while (pend.decoded < pend.symbols) {
+          const start = pend.payloadStart + pend.decoded * FSK_SYMBOL
+          if (start + FFT_N > this.len) return
+          const e = this.toneEnergies(start)
+          this.symbolLlrs(e, pend.rx, pend.decoded * 8)
+          pend.decoded++
+        }
         this.pending = null
         const frame = this.decodePayload(pend)
         if (frame) this.onFrame(frame)
         this.onPacket?.({ ok: Boolean(frame) })
-        this.scanPos = pend.needEnd
-        this.sumsValidAt = -1
+        // Der Zeitsucher arbeitet mit etwas Vorlauf, damit sich ein kleiner
+        // Versatz im Fenster nicht über viele Pakete aufsummiert.
+        this.scanPos = Math.max(0, pend.payloadStart + pend.symbols * FSK_SYMBOL - 2 * LEADER_SEG)
         continue
       }
       for (;;) {
-        if (this.scanPos + 2 * CORR_WINDOW > this.len) return
-        if (this.sumsValidAt !== this.scanPos) {
-          if (this.scanPos > 0 && this.sumsValidAt === this.scanPos - 1) this.advanceSums(this.scanPos)
-          else this.computeSums(this.scanPos)
+        if (this.scanPos + LEADER_LEN > this.len) return
+        if (!this.leaderAt(this.scanPos)) {
+          this.scanPos += LEADER_HOP
+          continue
         }
-        const denom = this.e1 * this.e2
-        const m = denom > 1e-12 ? (this.p * this.p) / denom : 0
-        if (m > TRIGGER && this.e1 > MIN_ENERGY && this.e2 > MIN_ENERGY) {
-          if (this.len < this.scanPos + HEADER_LOOKAHEAD) return
-          const header = this.tryDecodeHeader(this.scanPos)
-          if (header === null) {
-            this.scanPos += 24
-            this.sumsValidAt = -1
-            continue
-          }
-          const layout = payloadLayout(header.speed)
-          const coded = codedBitCount(header.payloadLen * 8, layout.rate)
-          const nSyms = Math.ceil(coded / layout.slots)
-          const needEnd = header.dPeak + SYM_LEN * (nSyms + 2) - CP_LEN
-          this.pending = {
-            candidate: this.scanPos,
-            dPeak: header.dPeak,
-            speed: header.speed,
-            payloadLen: header.payloadLen,
-            nSyms,
-            needEnd,
-          }
-          break
+        const base = this.scanPos
+        const headersEnd = base + packetPayloadStart() + FSK_FFT
+        if (this.len < headersEnd) return
+        const sync = this.trySyncHeaders(base)
+        if (!sync) {
+          this.scanPos = base + LEADER_HOP
+          continue
         }
-        this.scanPos += 1
+        const symbols = payloadSymbolCount(sync.payloadLen, sync.speed)
+        const payloadStart = sync.pilotStart + PILOT_SYMBOLS * FSK_SYMBOL + HEADER_COPIES * HEADER_SYMBOLS * FSK_SYMBOL
+        this.pending = {
+          payloadStart,
+          speed: sync.speed,
+          payloadLen: sync.payloadLen,
+          symbols,
+          rx: new Float32Array(symbols * 8),
+          decoded: 0,
+        }
+        this.scanPos = base + LEADER_HOP
+        break
       }
     }
-  }
-
-  private extractFft(bodyStart: number): { re: Float64Array; im: Float64Array } {
-    const re = new Float64Array(FFT_N)
-    const im = new Float64Array(FFT_N)
-    const b = this.buf
-    for (let i = 0; i < FFT_N; i++) re[i] = b[bodyStart + i]
-    fft(re, im, false)
-    return { re, im }
-  }
-
-  private channelFromTraining(bodyStart: number): ChannelEstimate {
-    const { re, im } = this.extractFft(bodyStart)
-    const rawRe = new Float64Array(CARRIER_COUNT)
-    const rawIm = new Float64Array(CARRIER_COUNT)
-    for (let c = 0; c < CARRIER_COUNT; c++) {
-      const k = BIN_LO + c
-      const sign = TRAIN_SIGNS[c]
-      rawRe[c] = re[k] * sign
-      rawIm[c] = im[k] * sign
-    }
-    // Der akustische Kanal ist über die Frequenz glatt. Ein leichter 1-2-1-Filter
-    // über die Nachbarträger senkt das Rauschen der Kanalschätzung deutlich.
-    const hre = new Float64Array(FFT_N)
-    const him = new Float64Array(FFT_N)
-    for (let c = 0; c < CARRIER_COUNT; c++) {
-      const a = Math.max(0, c - 1)
-      const b = Math.min(CARRIER_COUNT - 1, c + 1)
-      const k = BIN_LO + c
-      hre[k] = 0.25 * rawRe[a] + 0.5 * rawRe[c] + 0.25 * rawRe[b]
-      him[k] = 0.25 * rawIm[a] + 0.5 * rawIm[c] + 0.25 * rawIm[b]
-    }
-    return { hre, him }
-  }
-
-  /**
-   * Gleicht ein Datensymbol aus. Die Piloten liefern pro Symbol die aktuelle
-   * Phasen-/Amplitudenabweichung (Taktversatz, Restfrequenz), die zwischen den
-   * Pilotträgern linear interpoliert wird. Der Kanal selbst kommt vom Training.
-   * Über die Symbole hinweg wird die Abweichung leicht geglättet, damit das
-   * Pilotrauschen für 16-QAM nicht zu groß wird.
-   */
-  private equalizeSymbol(
-    bodyStart: number,
-    channel: ChannelEstimate,
-    tracker?: ResidualTracker,
-  ): { zr: Float64Array; zi: Float64Array } {
-    const { re, im } = this.extractFft(bodyStart)
-    const pilotCount = PILOT_POSITIONS.length
-    const rawR = new Float64Array(pilotCount)
-    const rawI = new Float64Array(pilotCount)
-    for (let j = 0; j < pilotCount; j++) {
-      const k = BIN_LO + PILOT_POSITIONS[j]
-      const hr = channel.hre[k]
-      const hi = channel.him[k]
-      const sign = PILOT_SIGNS[j]
-      const hxr = hr * sign
-      const hxi = hi * sign
-      const denom = hxr * hxr + hxi * hxi + 1e-12
-      const yr = re[k]
-      const yi = im[k]
-      rawR[j] = (yr * hxr + yi * hxi) / denom
-      rawI[j] = (yi * hxr - yr * hxi) / denom
-    }
-    let rr = rawR
-    let ri = rawI
-    if (tracker) {
-      if (!tracker.ready) {
-        tracker.re.set(rawR)
-        tracker.im.set(rawI)
-        tracker.ready = true
-      } else {
-        for (let j = 0; j < pilotCount; j++) {
-          tracker.re[j] += SMOOTH_ALPHA * (rawR[j] - tracker.re[j])
-          tracker.im[j] += SMOOTH_ALPHA * (rawI[j] - tracker.im[j])
-        }
-      }
-      rr = new Float64Array(pilotCount)
-      ri = new Float64Array(pilotCount)
-      rr.set(tracker.re)
-      ri.set(tracker.im)
-    }
-    const zr = new Float64Array(DATA_COUNT)
-    const zi = new Float64Array(DATA_COUNT)
-    let seg = 0
-    for (let d = 0; d < DATA_COUNT; d++) {
-      const c = DATA_POSITIONS[d]
-      while (seg < pilotCount - 2 && c > PILOT_POSITIONS[seg + 1]) seg++
-      const p0 = PILOT_POSITIONS[seg]
-      const p1 = PILOT_POSITIONS[seg + 1]
-      const t = (c - p0) / (p1 - p0)
-      const rre = rr[seg] + (rr[seg + 1] - rr[seg]) * t
-      const rim = ri[seg] + (ri[seg + 1] - ri[seg]) * t
-      const k = BIN_LO + c
-      const hr = channel.hre[k]
-      const hi = channel.him[k]
-      const er = hr * rre - hi * rim
-      const ei = hr * rim + hi * rre
-      const denom = er * er + ei * ei + 1e-12
-      const yr = re[k]
-      const yi = im[k]
-      zr[d] = (yr * er + yi * ei) / denom
-      zi[d] = (yi * er - yr * ei) / denom
-    }
-    return { zr, zi }
-  }
-
-  private tryDecodeHeader(candidate: number): HeaderResult | null {
-    const b = this.buf
-    const center = candidate + SYM_LEN + CP_LEN
-    const lo = Math.max(candidate + 32, center - SEARCH_RADIUS)
-    const hi = Math.min(this.len - FFT_N, center + SEARCH_RADIUS)
-    if (hi < lo) return null
-    let bestD = -1
-    let bestAbs = 0
-    for (let d = lo; d <= hi; d++) {
-      let sum = 0
-      for (let i = 0; i < FFT_N; i++) sum += b[d + i] * TRAIN_BODY[i]
-      const a = Math.abs(sum)
-      if (a > bestAbs) {
-        bestAbs = a
-        bestD = d
-      }
-    }
-    if (bestD < 0) return null
-    let energy = 0
-    for (let i = 0; i < FFT_N; i++) energy += b[bestD + i] * b[bestD + i]
-    if (bestAbs * bestAbs < 0.05 * TRAIN_BODY_ENERGY * energy) return null
-
-    const channel = this.channelFromTraining(bestD)
-    const headerStart = bestD + SYM_LEN
-    if (headerStart + FFT_N > this.len) return null
-    const { zr, zi } = this.equalizeSymbol(headerStart, channel)
-    const llr = new Float32Array(DATA_COUNT * 2)
-    for (let d = 0; d < DATA_COUNT; d++) {
-      llr[d * 2] = zr[d]
-      llr[d * 2 + 1] = zi[d]
-    }
-    const codedLen = codedBitCount(HEADER_INFO_BITS, '1/2')
-    const bits = viterbiDecode(llr.subarray(0, codedLen), HEADER_INFO_BITS, '1/2')
-    const header = bitsToBytes(bits, HEADER_BYTES)
-    if (header[0] !== HEADER_MAGIC) return null
-    const speedFlag = header[1]
-    if (speedFlag !== 0 && speedFlag !== 1) return null
-    const payloadLen = (header[2] << 8) | header[3]
-    if (payloadLen < 1 || payloadLen > SOUND_MAX_FRAME_BYTES) return null
-    const crc = crc16ccitt(header.subarray(0, 4))
-    if (((header[4] << 8) | header[5]) !== crc) return null
-    return { dPeak: bestD, speed: speedFlag === 0 ? 'fast' : 'safe', payloadLen }
-  }
-
-  private decodePayload(pend: PendingPacket): Frame | null {
-    const layout = payloadLayout(pend.speed)
-    const infoBits = pend.payloadLen * 8
-    const codedLen = codedBitCount(infoBits, layout.rate)
-    const slots = layout.slots
-    const channel = this.channelFromTraining(pend.dPeak)
-    const tracker: ResidualTracker = {
-      re: new Float64Array(PILOT_POSITIONS.length),
-      im: new Float64Array(PILOT_POSITIONS.length),
-      ready: false,
-    }
-    // Das Kopfsymbol liegt direkt vor den Nutzdaten und startet die Glättung.
-    this.equalizeSymbol(pend.dPeak + SYM_LEN, channel, tracker)
-    const rx = new Float32Array(pend.nSyms * slots)
-    const llrBuf = new Float32Array(slots)
-    for (let s = 0; s < pend.nSyms; s++) {
-      const bodyStart = pend.dPeak + SYM_LEN * (s + 2)
-      const { zr, zi } = this.equalizeSymbol(bodyStart, channel, tracker)
-      let pos = 0
-      if (layout.constellation === 'qpsk') {
-        for (let d = 0; d < DATA_COUNT; d++) {
-          llrBuf[pos++] = zr[d]
-          llrBuf[pos++] = zi[d]
-        }
-      } else {
-        for (let d = 0; d < DATA_COUNT; d++) {
-          const [i0, i1] = llrQam16Level(zr[d])
-          const [q0, q1] = llrQam16Level(zi[d])
-          llrBuf[pos++] = i0
-          llrBuf[pos++] = i1
-          llrBuf[pos++] = q0
-          llrBuf[pos++] = q1
-        }
-      }
-      rx.set(llrBuf, s * slots)
-    }
-    const codedLlrs = deinterleaveLlrs(rx, codedLen, pend.nSyms, slots)
-    const bits = viterbiDecode(codedLlrs, infoBits, layout.rate)
-    const bytes = bitsToBytes(bits, pend.payloadLen)
-    return decodeFrame(bytes)
   }
 }
-
-
