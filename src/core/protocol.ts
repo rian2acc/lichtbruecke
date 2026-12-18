@@ -213,6 +213,39 @@ export function createTransferFrames(data: Uint8Array, options: CreateTransferOp
 
 export type AddFrameStatus = 'ignored' | 'meta' | 'data' | 'duplicate' | 'complete' | 'corrupt'
 
+/** So viele Datenrahmen liegen höchstens zwischen zwei Startrahmen. */
+export const META_REPEAT_EVERY = 24
+
+/** Nach dieser Pause ohne eigene Rahmen darf ein neuer Startrahmen den Empfang übernehmen. */
+export const STALE_TRANSFER_MS = 2500
+
+export interface ScheduledFrame {
+  frame: Uint8Array
+  /** Nummer des Datenrahmens oder null für den Startrahmen. */
+  dataIndex: number | null
+}
+
+/**
+ * Reiht die Rahmen für die Anzeige aneinander und schiebt den Startrahmen
+ * regelmäßig ein. So findet ein Empfänger, der später dazukommt, den Start
+ * in wenigen Sekunden – auch bei großen Dateien mit tausenden Rahmen.
+ */
+export function buildFrameSchedule(
+  transfer: Pick<TransferFrames, 'metaFrame' | 'dataFrames'>,
+  metaEvery = META_REPEAT_EVERY,
+): ScheduledFrame[] {
+  const every = Math.max(1, Math.floor(metaEvery))
+  const schedule: ScheduledFrame[] = [{ frame: transfer.metaFrame, dataIndex: null }]
+  const data = transfer.dataFrames
+  for (let i = 0; i < data.length; i++) {
+    schedule.push({ frame: data[i], dataIndex: i })
+    if ((i + 1) % every === 0 && i + 1 < data.length) {
+      schedule.push({ frame: transfer.metaFrame, dataIndex: null })
+    }
+  }
+  return schedule
+}
+
 export interface AddFrameResult {
   status: AddFrameStatus
   received: number
@@ -239,6 +272,7 @@ export class FrameCollector {
   private meta: TransferMeta | null = null
   private chunks = new Map<number, Uint8Array>()
   private expectedTotal = 0
+  private lastFrameAt = 0
 
   get progress(): { received: number; total: number; meta: TransferMeta | null } {
     return {
@@ -253,13 +287,27 @@ export class FrameCollector {
     this.meta = null
     this.chunks.clear()
     this.expectedTotal = 0
+    this.lastFrameAt = 0
   }
 
-  addFrame(frame: Frame): AddFrameResult {
-    if (this.transferId === null) this.transferId = frame.transferId
-    else if (frame.transferId !== this.transferId) {
-      return { status: 'ignored', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal }
+  addFrame(frame: Frame, now = Date.now()): AddFrameResult {
+    if (this.transferId !== null && frame.transferId !== this.transferId) {
+      // Hängt der laufende Empfang fest und kommt ein gültiger Startrahmen von
+      // einer neuen Übertragung, übernimmt der Sammler sie von selbst.
+      const stale = now - this.lastFrameAt > STALE_TRANSFER_MS
+      const empty = !this.meta && this.chunks.size === 0
+      if (frame.type !== TYPE_META || (!stale && !empty)) {
+        return { status: 'ignored', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal }
+      }
+      try {
+        parseMeta(frame.payload)
+      } catch {
+        return { status: 'ignored', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal }
+      }
+      this.reset()
     }
+    if (this.transferId === null) this.transferId = frame.transferId
+    this.lastFrameAt = now
 
     if (frame.type === TYPE_META) {
       let meta: TransferMeta
@@ -271,6 +319,9 @@ export class FrameCollector {
       if (this.meta && (this.meta.total !== meta.total || this.meta.crc32 !== meta.crc32 || this.meta.size !== meta.size)) {
         return { status: 'ignored', received: this.chunks.size, total: this.meta.total, meta: this.meta }
       }
+      if (this.chunks.size > 0 && this.expectedTotal && meta.total !== this.expectedTotal) {
+        return { status: 'ignored', received: this.chunks.size, total: this.expectedTotal, meta: meta }
+      }
       this.meta = meta
       this.expectedTotal = meta.total
       const complete = this.tryComplete()
@@ -281,17 +332,17 @@ export class FrameCollector {
     if (frame.seq >= frame.total) {
       return { status: 'ignored', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal }
     }
-    if (this.meta && frame.total !== this.meta.total) {
-      return { status: 'ignored', received: this.chunks.size, total: this.meta.total, meta: this.meta }
+    if (this.expectedTotal && frame.total !== this.expectedTotal) {
+      return { status: 'ignored', received: this.chunks.size, total: this.expectedTotal, meta: this.meta ?? undefined }
     }
-    if (!this.meta) this.expectedTotal = frame.total
+    this.expectedTotal = frame.total
     if (this.chunks.has(frame.seq)) {
-      return { status: 'duplicate', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal, meta: this.meta ?? undefined }
+      return { status: 'duplicate', received: this.chunks.size, total: this.expectedTotal, meta: this.meta ?? undefined }
     }
     this.chunks.set(frame.seq, frame.payload.slice())
     const complete = this.tryComplete()
     if (complete) return complete
-    return { status: 'data', received: this.chunks.size, total: this.meta?.total ?? this.expectedTotal, meta: this.meta ?? undefined }
+    return { status: 'data', received: this.chunks.size, total: this.expectedTotal, meta: this.meta ?? undefined }
   }
 
   private tryComplete(): AddFrameResult | null {

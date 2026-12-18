@@ -1,4 +1,5 @@
-import type { FrameCollector } from '../src/core/protocol'
+import type { FrameCollector, ScheduledFrame } from '../src/core/protocol'
+import { TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import type { TurboGuide } from './guide'
 import type { CameraScanner } from './scanner'
 import type { ReceivedFile } from './webrtc'
@@ -41,7 +42,7 @@ export interface AppState {
   received: ReceivedFile | null
   error: string | null
   notice: string | null
-  frames: Uint8Array[] | null
+  frames: ScheduledFrame[] | null
   frameTotal: number
   fps: number
   paused: boolean
@@ -61,12 +62,12 @@ export interface AppState {
   wakeLock: WakeLockSentinel | null
 }
 
-export const LIGHT_CHUNK = 400
+export const LIGHT_CHUNK = 500
 export const LIGHT_MAX = 6 * 1024 * 1024
 export const TURBO_MAX = 16 * 1024 * 1024
 export const LIGHT_FPS = [4, 8, 12]
-export const TURBO_FPS = [6, 10, 14]
-export const SIGNAL_FPS = 6
+export const TURBO_FPS = [8, 12, 16]
+export const SIGNAL_FPS = 8
 
 export function emptyFunk(): FunkState {
   return {
@@ -136,5 +137,5 @@ export function modeLimit(mode: Mode): number {
 }
 
 export function modeRate(mode: Mode): number {
-  return mode === 'turbo' ? 1200 * 10 : LIGHT_CHUNK * 8
+  return mode === 'turbo' ? TURBO_CHUNK_SIZE * 12 : LIGHT_CHUNK * 8
 }
