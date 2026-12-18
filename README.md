@@ -230,6 +230,10 @@ web/             Handy-Web-App (PWA)
   app.ts         Abläufe und Ereignisse
   state.ts       Gemeinsamer Zustand und Hilfsfunktionen
   views.ts       HTML-Ansichten
+  chrome.ts      Kopfzeile, Banner, Erklärbereich und Datei-Symbol
+  pc-view.ts     PC-Seite mit Anleitung und Download
+  morse-views.ts Morse-Ansichten
+  morse-actions.ts Morse-Abläufe und Kamerasteuerung
   scanner.ts     Kamera, QR-Scanner (jsQR), Turbo-Decoder
   guide.ts       Animierter Turbo-Guide auf dem Empfänger
   webrtc.ts      Funkbrücke zwischen zwei Browsern
