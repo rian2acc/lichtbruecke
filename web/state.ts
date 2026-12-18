@@ -82,7 +82,7 @@ export const LIGHT_CHUNK = 500
 export const LIGHT_MAX = 6 * 1024 * 1024
 export const TURBO_MAX = 16 * 1024 * 1024
 export const PRISMA_MAX = 24 * 1024 * 1024
-export const SOUND_MAX = 4 * 1024 * 1024
+export const SOUND_MAX = 32 * 1024
 export const LIGHT_FPS = [4, 8, 12]
 export const TURBO_FPS = [8, 12, 16]
 export const PRISMA_FPS = [10, 15, 20]
@@ -106,7 +106,7 @@ export const state: AppState = {
   role: 'send',
   mode: 'light',
   toneSpeed: 'fast',
-  morseSpeed: 'normal',
+  morseSpeed: 'fast',
   morseRepeat: true,
   morseSize: 'large',
   morseText: '',

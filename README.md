@@ -59,12 +59,12 @@ Prisma braucht mehr Sorgfalt als Turbo: Der Code muss groß und scharf im Kamera
 
 ### Ton
 
-Daten als schneller Ton: Handy A spielt eine Folge kurzer Klänge über den Lautsprecher ab, Handy B liest sie mit dem Mikrofon. Ganz ohne Netzwerk, Kamera oder Licht.
+Daten als Ton: Handy A spielt eine Folge von Tonmustern über den Lautsprecher ab, Handy B liest sie mit dem Mikrofon. Ganz ohne Netzwerk, Kamera oder Licht. Für kurze Texte und kleine Dateien bis 32 KB.
 
-- Der Ton nutzt **OFDM**: 96 Trägerfrequenzen zwischen etwa 840 Hz und 9750 Hz werden gleichzeitig gesendet. Jedes Paket beginnt mit einem Trainingssymbol für die Taktsuche und den Kanalausgleich. Danach folgt ein Kopf mit Länge und Prüfsumme (CRC16), dann die Nutzdaten.
-- Als Fehlerschutz dient ein **Faltungscode** (K = 7) mit weicher Viterbi-Decodierung und Verwürfelung. Das Tempo „Schnell“ nutzt 16-QAM mit Rate 3/4 (ca. 1,9 KB/s), „Sicher“ QPSK mit Rate 3/4 (ca. 1,0 KB/s).
-- Der Empfänger findet den Start selbstständig (Schmidl-Cox-Synchronisation) und erkennt das Tempo am Kopf. Am Empfänger muss man nichts einstellen.
-- Die App teilt die Datei in Stücke von 1.024 Bytes (Grenze 4 MB). Der Sender wiederholt alle Rahmen endlos, der Empfänger kann jederzeit einsteigen.
+- Der Ton nutzt **16-Tonen-FSK**: 16 Töne zwischen 750 Hz und 3560 Hz, aufgeteilt in vier Gruppen mit je vier Tönen. Jeder Takt (26,7 ms) überträgt 8 Bit. Der Empfänger misst nur die Energie der Töne und braucht keine Phase; das macht ihn unempfindlich gegen Lautsprecher-Frequenzgang, Echo und Nachhall.
+- Jedes Paket beginnt mit einem Ton-Leader (A-B-A-B), acht festen Prüftakten und einem doppelten Kopf mit Länge, Tempo und CRC16. Danach folgen die Nutzdaten. Der Empfänger findet den Start selbstständig und erkennt das Tempo am Kopf.
+- Als Fehlerschutz dient ein **Faltungscode** (K = 7) mit weicher Viterbi-Decodierung und Block-Verwürfelung. Das Tempo „Schnell“ nutzt Rate 3/4 (ca. 27 B/s), „Sicher“ Rate 1/2 (ca. 18 B/s).
+- Die App teilt die Datei in Stücke von 1.024 Bytes. Der Sender wiederholt alle Rahmen endlos, der Empfänger kann jederzeit einsteigen.
 - Der Empfänger schaltet die Mikrofon-Filter des Browsers ab (Echo, Rauschunterdrückung, automatische Verstärkung), damit der Ton sauber ankommt.
 - Funktioniert komplett ohne Netzwerk. Die Geräte sollten etwa 10–20 cm auseinander liegen, der Lautsprecher von Handy A sollte laut sein.
 
@@ -80,8 +80,9 @@ Daten als Morsezeichen: Handy A zeigt ein großes Kästchen, das zwischen Schwar
 
 - Das Kästchen leuchtet weiß für einen Punkt, länger weiß für einen Strich. Zwischen den Zeichen bleibt es schwarz. Der Empfänger sucht im Kamerabild selbst die blinkende Fläche und mittelt nur diese. Ein Punkt in der Bildmitte hilft beim Zielen.
 - Jeder Durchlauf beginnt mit einem Trainingsmuster (`.-.-.-.-.-.-`). Daran misst der Empfänger die Grundzeit und findet den Anfang des Rahmens. Er erkennt das Tempo selbst, am Empfänger muss man nichts einstellen.
-- Der Rahmen besteht aus gültigen internationalen Morsezeichen: `=` als Start- und Endmarke, ein Kopf mit Art, Länge und CRC32 und die Nutzdaten. Texte werden als UTF-8 übertragen, alles zusammen als Base32.
-- Drei Tempi: **Langsam** (Punkt 160 ms), **Mittel** (100 ms) und **Schnell** (70 ms). Dazu einstellbar: Kästchengröße (Klein, Mittel, Groß) und Wiederholung (Endlos oder Einmal). Der Sender zeigt die geschätzte Dauer eines Durchlaufs.
+- Der Rahmen besteht aus gültigen internationalen Morsezeichen: `=` als Start- und Endmarke, ein Kopf mit Art, Länge und CRC32 und die Nutzdaten. Dateien werden als UTF-8-Name, Typ und Binärdaten übertragen, alles zusammen als Base32.
+- Reine Texte nutzen eine **Kurzform**: `=` als Start, danach `T`, fünf Zeichen CRC32 und der Text als Base32, wieder mit `=` abgeschlossen. Name und Dateityp fallen weg. Aus „Hi“ werden so 5 Morse-Wörter statt 23; ein Durchlauf dauert bei „Schnell“ etwa 16 statt 77 Sekunden.
+- Drei Tempi: **Langsam** (Punkt 160 ms), **Mittel** (100 ms) und **Schnell** (70 ms, Standard). Dazu einstellbar: Kästchengröße (Klein, Mittel, Groß) und Wiederholung (Endlos oder Einmal). Der Sender zeigt die geschätzte Dauer eines Durchlaufs.
 - Textnachrichten bis 400 Zeichen tippt man direkt in der App. Kleine Dateien bis 1 KB kann man auswählen. Der Empfänger kann jederzeit einsteigen, braucht aber einen vollständigen Durchlauf.
 - Funktioniert komplett ohne Netzwerk. Handy B zeigt an, ob der Kontrast reicht. Bei Problemen: Tempo „Langsam“ wählen, das Kästchen gut sichtbar halten und die Geräte ruhig halten.
 
@@ -189,7 +190,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 65 Tests: Protokoll, QR, Turbo, Prisma, Ton, Morse, Signal, Terminal, lokaler Server
+bun test          # 67 Tests: Protokoll, QR, Turbo, Prisma, Ton, Morse, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/, Web-App nach docs/ und PC-Programm nach docs/download/
 bun run build:pc  # nur das Windows-Programm nach docs/download/lichtbruecke.exe
@@ -216,7 +217,7 @@ src/core/        Gemeinsamer Kern
   qr.ts          QR-Matrix erzeugen und Rahmen als QR-Text kodieren
   turbo.ts       Farbkacheln kodieren und aus Kamerabildern lesen
   prisma.ts      8-Farben-Raster mit 3 Bit pro Kachel und lokaler Farbkalibrierung
-  sound.ts       Ton-Modem: OFDM, Fehlerschutz, Sender und Empfänger
+  sound.ts       Ton-Modem: 16-Tonen-FSK, Fehlerschutz, Sender und Empfänger
   morse.ts       Morse-Modem: Punkte, Striche, Rahmen und Kamera-Auswertung
   morse-roi.ts   Sucht das blinkende Kästchen im Kamerabild
 src/cli/         PC-Terminal
@@ -259,8 +260,8 @@ scripts/         Build, lokaler Webserver, Icons
 - Turbo nutzt dasselbe Rahmenformat, packt die Bytes aber als 2-Bit-Farbkacheln in ein 92×92-Raster.
 - Prisma nutzt dasselbe Rahmenformat, packt die Bytes aber als 3-Bit-Farbkacheln in ein 136×136-Raster. Vier Farbtafeln in den Ecken dienen der lokalen Kalibrierung von Helligkeit und Farbstich.
 - Bei Licht, Turbo und Prisma wiederholt der Sender den Startrahmen alle 24 Datenrahmen. Bei Funkbrücke wählt der Sender die Stückgröße nach dem Limit des Browsers (bis 256 KB).
-- Ton nutzt dasselbe Rahmenformat, packt jedes Paket aber in OFDM-Symbole mit Faltungscode, Verwürfelung und CRC16 im Kopf. Die Stückgröße beträgt 1.024 Bytes, der Sender wiederholt alle Rahmen endlos.
-- Morse überträgt keine Rahmen im Lichtbrücke-Format, sondern eigene Morse-Rahmen: Trainingsmuster, Startmarke `=`, zwölf Zeichen Kopf (Art, Länge, CRC32) und die Nutzdaten als Base32, wieder mit `=` abgeschlossen. Alles besteht aus gültigen Morsezeichen.
+- Ton nutzt dasselbe Rahmenformat, packt jedes Paket aber in 16-Tonen-FSK-Symbole (8 Bit pro Takt) mit Faltungscode, Verwürfelung, doppeltem Kopf und CRC16. Die Stückgröße beträgt 1.024 Bytes, der Sender wiederholt alle Rahmen endlos.
+- Morse überträgt keine Rahmen im Lichtbrücke-Format, sondern eigene Morse-Rahmen: Trainingsmuster, Startmarke `=`, zwölf Zeichen Kopf (Art, Länge, CRC32) und die Nutzdaten als Base32, wieder mit `=` abgeschlossen. Texte nutzen die Kurzform `T` + fünf Zeichen CRC32 + Text als Base32. Alles besteht aus gültigen Morsezeichen.
 - Die Funkbrücke nutzt dasselbe Rahmenformat für den Verbindungscode (komprimiertes SDP mit deflate-raw) und danach einen WebRTC-DataChannel für die Datei.
 
 ## Grenzen und offene Punkte
@@ -271,9 +272,9 @@ scripts/         Build, lokaler Webserver, Icons
 - **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
 - **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
-- **Ton mit echten Geräten:** Der Ton-Modus ist mit simulierten Kanälen getestet: sauberer Klang, Nachhall, Rauschen, Übersteuerung und Taktversatz. Ein Test mit echten Lautsprechern und Mikrofonen (zwei Handys nebeneinander) steht aus. Lautstärke, Abstand, Raumhall und die Mikrofonverarbeitung der Geräte beeinflussen die Übertragung. Wenn wenig ankommt: Tempo „Sicher“ wählen und die Geräte näher zusammenhalten.
+- **Ton mit echten Geräten:** Der Ton-Modus ist mit simulierten Kanälen getestet: sauberer Klang, Lautsprecher-Frequenzgang, Echo bis etwa 20 ms, Rauschen bis unter 0 dB, Übersteuerung, Taktversatz, Einstieg mitten im Paket und Abtastraten-Umrechnung (44,1 kHz). Ein Test mit echten Lautsprechern und Mikrofonen (zwei Handys nebeneinander) steht aus. Lautstärke, Abstand, Raumhall und die Mikrofonverarbeitung der Geräte beeinflussen die Übertragung. Der Ton-Modus ist bewusst deutlich langsamer als früher (ca. 27 B/s schnell, ca. 18 B/s sicher) und auf kurze Texte und kleine Dateien bis 32 KB begrenzt. Wenn wenig ankommt: Tempo „Sicher“ wählen und die Geräte näher zusammenhalten.
 - **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht auf dem Sender keine Mikrofonrechte.
-- **Morse mit echten Geräten:** Beim ersten Test mit zwei echten Handys kam keine Nachricht an. Der Empfänger meldete „Der Takt ist abgerissen.“ Daraufhin wurde die Auswertung umgebaut: Sie sucht das blinkende Kästchen selbst im Bild, hält die gefundene Fläche fest und bricht bei verlorenem Kontakt von allein ab. Der gestrichelte Rahmen wurde durch einen Punkt ersetzt. Die neue Auswertung ist mit simulierten Kamerabildern getestet: kleine und außermittige Kästchen, Bildrate 15 bis 30 Bilder pro Sekunde (Tempo Mittel und Langsam), Unschärfe, Rauschen, schwacher Kontrast, Lichtschwankungen, Einstieg mitten im Rahmen und falsche Prüfsummen. Ein erneuter Test mit zwei echten Handys steht aus. Tempo „Schnell“ braucht eine helle, ruhige Kamera mit flüssigem Bild; bei Schwierigkeiten „Mittel“ oder „Langsam“ nehmen.
+- **Morse mit echten Geräten:** Beim ersten Test mit zwei echten Handys kam keine Nachricht an. Der Empfänger wurde danach umgebaut: Er sucht das blinkende Kästchen selbst im Bild, hält die gefundene Fläche fest und bricht bei verlorenem Kontakt von allein ab. Zusätzlich sind Texte jetzt in einer Kurzform ohne Dateinamen und Typ unterwegs; „Hi“ dauert bei „Schnell“ etwa 16 statt 77 Sekunden. Die Auswertung ist mit simulierten Kamerabildern getestet: kleine und außermittige Kästchen, Bildrate 15 bis 30 Bilder pro Sekunde, Unschärfe, Rauschen, schwacher Kontrast, Lichtschwankungen, Einstieg mitten im Rahmen und falsche Prüfsummen. Ein erneuter Test mit zwei echten Handys steht aus. Tempo „Schnell“ ist jetzt Standard und braucht eine helle, ruhige Kamera mit flüssigem Bild; bei Schwierigkeiten „Mittel“ oder „Langsam“ nehmen. Morse bleibt baulich langsam: Lange Texte dauern mehrere Minuten.
 - **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echte Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
 - **Reines ASCII:** Braucht ein hohes Terminal. Für kleine Terminals gibt es den Blockmodus.
 

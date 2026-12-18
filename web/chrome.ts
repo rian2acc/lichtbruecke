@@ -55,14 +55,14 @@ export function howSectionHtml(): string {
         <article class="how-card">
           <span class="how-num">04</span>
           <h3>Ton</h3>
-          <p>Ein schneller Ton aus vielen Tönen zugleich: Der Lautsprecher sendet, das Mikrofon liest mit. Ganz ohne Netzwerk.</p>
-          <span class="how-meta">ca. 2 KB/s · bis 4 MB</span>
+          <p>16 Töne zwischen 750 und 3560 Hz: Der Lautsprecher sendet, das Mikrofon liest mit. Langsamer als Licht, aber unabhängig von Kamera und Helligkeit.</p>
+          <span class="how-meta">ca. 18–27 B/s · bis 32 KB</span>
         </article>
         <article class="how-card">
           <span class="how-num">05</span>
           <h3>Morse</h3>
           <p>Ein Kästchen wechselt zwischen Schwarz und Weiß. Kurz hell ist ein Punkt, lang hell ein Strich. Die Kamera liest den Morse-Code.</p>
-          <span class="how-meta">Texte &amp; bis 1 KB</span>
+          <span class="how-meta">Texte &amp; bis 1 KB · langsam</span>
         </article>
         <article class="how-card">
           <span class="how-num">06</span>
