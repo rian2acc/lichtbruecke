@@ -706,6 +706,10 @@ a {
 }
 
 .how-card:nth-child(4) {
+  --accent: #14b8a6;
+}
+
+.how-card:nth-child(5) {
   --accent: #2bbd97;
 }
 
@@ -1108,6 +1112,171 @@ code {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* ---------- Ton ---------- */
+
+.tone-stage,
+.tone-listen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  border: 2px solid var(--ink);
+  border-radius: 22px;
+  background: radial-gradient(circle at 50% 36%, #17324a 0%, #081018 70%);
+  box-shadow: 8px 8px 0 rgba(11, 27, 43, 0.12);
+  overflow: hidden;
+}
+
+.tone-stage {
+  min-height: 196px;
+  margin-bottom: 15px;
+  padding: 30px 18px 24px;
+}
+
+.tone-listen {
+  min-height: 150px;
+  margin-bottom: 14px;
+  padding: 22px 16px 18px;
+  box-shadow: 6px 6px 0 rgba(11, 27, 43, 0.12);
+}
+
+.tone-stage-label {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(248, 250, 251, 0.8);
+}
+
+.tone-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 66px;
+}
+
+.tone-bars i {
+  display: block;
+  width: 7px;
+  height: 56px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--mint) 0%, #4f9bff 52%, var(--orange) 100%);
+  transform-origin: center;
+  animation: tone-pulse 0.86s ease-in-out infinite alternate;
+}
+
+.tone-bars i:nth-child(1) { height: 26px; animation-delay: -0.72s; }
+.tone-bars i:nth-child(2) { height: 40px; animation-delay: -0.62s; }
+.tone-bars i:nth-child(3) { height: 52px; animation-delay: -0.52s; }
+.tone-bars i:nth-child(4) { height: 60px; animation-delay: -0.42s; }
+.tone-bars i:nth-child(5) { height: 46px; animation-delay: -0.32s; }
+.tone-bars i:nth-child(6) { height: 64px; animation-delay: -0.22s; }
+.tone-bars i:nth-child(7) { height: 46px; animation-delay: -0.32s; }
+.tone-bars i:nth-child(8) { height: 60px; animation-delay: -0.42s; }
+.tone-bars i:nth-child(9) { height: 52px; animation-delay: -0.52s; }
+.tone-bars i:nth-child(10) { height: 40px; animation-delay: -0.62s; }
+.tone-bars i:nth-child(11) { height: 26px; animation-delay: -0.72s; }
+
+@keyframes tone-pulse {
+  0% {
+    transform: scaleY(0.24);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.tone-listen .camera-badge {
+  position: static;
+  max-width: 100%;
+  background: rgba(248, 250, 251, 0.12);
+  text-align: center;
+}
+
+.tone-listen .camera-badge.error {
+  background: #b42318;
+}
+
+.tone-speed-box {
+  margin: 14px 0 2px;
+  padding: 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+}
+
+.tone-speed-label {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.tone-speed-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tone-speed-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 9px 11px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tone-speed-btn strong {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.tone-speed-btn small {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink-soft);
+}
+
+.tone-speed-btn.active {
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 3px 3px 0 rgba(11, 27, 43, 0.22);
+}
+
+.tone-speed-btn.active small {
+  color: rgba(237, 242, 244, 0.82);
+}
+
+.tone-speed-box .hint {
+  margin: 9px 0 0;
+}
+
+.tone-speed-note {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--ink-soft);
 }
 
@@ -1686,8 +1855,8 @@ code {
   }
 
   .how-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
   }
 
   .how-card {
@@ -1793,6 +1962,33 @@ code {
   .signal-stage {
     padding: 8px;
     border-radius: 18px;
+  }
+
+  .tone-stage,
+  .tone-listen {
+    border-radius: 18px;
+  }
+
+  .tone-stage {
+    min-height: 170px;
+    padding: 24px 12px 20px;
+  }
+
+  .tone-bars {
+    gap: 4px;
+  }
+
+  .tone-bars i {
+    width: 6px;
+  }
+
+  .tone-speed-btn strong {
+    font-size: 16px;
+  }
+
+  .tone-speed-note {
+    margin-left: 0;
+    width: 100%;
   }
 }
 
