@@ -7,10 +7,11 @@
   "scripts": {
     "start": "bun src/index.ts",
     "dev": "bun src/index.ts",
-    "build": "bun run build:cli && bun run build:web",
+    "build": "bun run build:cli && bun run build:web && bun run build:pc",
     "build:cli": "bun build src/index.ts --target=bun --outdir=dist",
     "build:web": "bun scripts/make-icons.ts && bun scripts/build-web.ts",
-    "dev:web": "bun run build:web && bun scripts/serve-web.ts",
+    "build:pc": "bun scripts/build-pc.ts",
+    "dev:web": "bun run build:web && bun run build:pc && bun scripts/serve-web.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

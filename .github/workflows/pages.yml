@@ -32,6 +32,9 @@ jobs:
       - name: Web-App bauen
         run: bun run build:web
 
+      - name: PC-Programm für Windows bauen
+        run: bun run build:pc
+
       - name: Pages konfigurieren
         uses: actions/configure-pages@v5
 
