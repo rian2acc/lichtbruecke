@@ -1,5 +1,6 @@
 import { makeQrMatrix, encodeFrameToQrText, type QrMatrix } from '../core/qr'
 import {
+  buildFrameSchedule,
   createTransferFrames,
   encodeFrame,
   encodeMetaBinary,
@@ -7,6 +8,7 @@ import {
   MAX_FRAMES,
   TYPE_DATA,
   TYPE_META,
+  type ScheduledFrame,
   type TransferMeta,
 } from '../core/protocol'
 
@@ -160,26 +162,28 @@ export async function runTerminalSend(options: TerminalSendOptions): Promise<voi
     mime: options.mime,
     chunkSize,
   })
-  const frames = transfer.frames
-  const total = frames.length
+  // Der Startrahmen wird regelmäßig eingeschoben, damit ein später gestarteter
+  // Empfänger nicht einen ganzen Durchlauf lang auf die Dateidaten warten muss.
+  const schedule = buildFrameSchedule(transfer)
+  const total = transfer.total
 
   const renderFrame = (frame: Uint8Array): string[] => {
     const matrix = makeQrMatrix(encodeFrameToQrText(frame), TERMINAL_ECC)
     return style === 'ascii' ? renderQrAscii(matrix, QUIET) : renderQrBlocks(matrix, QUIET)
   }
 
-  const statusFor = (index: number) =>
+  const statusFor = (slot: ScheduledFrame) =>
     truncate(
-      `Lichtbrücke · ${options.name} · ${formatBytes(options.data.length)} · Rahmen ${index + 1}/${total} · ${fps} fps · ${
-        style === 'ascii' ? 'ASCII' : 'Blöcke'
-      }${fallbackNote} · Strg+C beendet`,
+      `Lichtbrücke · ${options.name} · ${formatBytes(options.data.length)} · ${
+        slot.dataIndex === null ? 'Startrahmen' : `Rahmen ${slot.dataIndex + 1}/${total}`
+      } · ${fps} fps · ${style === 'ascii' ? 'ASCII' : 'Blöcke'}${fallbackNote} · Strg+C beendet`,
       cols - 1,
     )
 
   if (options.once) {
-    const lines = renderFrame(frames[0])
+    const lines = renderFrame(schedule[0].frame)
     const body = style === 'ascii' ? `\x1b[30;47m${lines.join('\n')}\x1b[0m` : lines.join('\n')
-    process.stdout.write(`${statusFor(0)}\n${body}\n`)
+    process.stdout.write(`${statusFor(schedule[0])}\n${body}\n`)
     return
   }
 
@@ -202,13 +206,17 @@ export async function runTerminalSend(options: TerminalSendOptions): Promise<voi
 
   out.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H')
   let index = 0
+  let nextAt = performance.now()
   const tick = () => {
     if (cleaned) return
-    const lines = renderFrame(frames[index % total])
+    const slot = schedule[index % schedule.length]
+    const lines = renderFrame(slot.frame)
     const body = style === 'ascii' ? `\x1b[30;47m${lines.join('\n')}\x1b[0m` : lines.join('\n')
-    out.write(`\x1b[0m\x1b[H${statusFor(index % total)}\n${body}\x1b[J`)
+    out.write(`\x1b[0m\x1b[H${statusFor(slot)}\n${body}\x1b[J`)
     index++
-    timer = setTimeout(tick, Math.round(1000 / fps))
+    const now = performance.now()
+    nextAt = Math.max(nextAt + 1000 / fps, now)
+    timer = setTimeout(tick, Math.max(0, nextAt - now))
   }
   tick()
 }

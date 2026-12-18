@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decodeFrame, FrameCollector } from '../src/core/protocol'
-import { compressSignal, createSignalFrames, decompressSignal } from '../web/webrtc'
+import { chooseDataChunkSize, compressSignal, createSignalFrames, decompressSignal } from '../web/webrtc'
 
 test('Verbindungssignal wird komprimiert, zerlegt und wieder zusammengesetzt', async () => {
   const payload = {
@@ -28,6 +28,17 @@ test('Verbindungssignal wird komprimiert, zerlegt und wieder zusammengesetzt', a
   expect(complete!.meta?.kind).toBe('signal')
   expect(complete!.meta?.signalType).toBe('offer')
   expect(await decompressSignal(complete!.data!)).toEqual(payload)
+})
+
+test('Die Sendegröße für den Datenkanal nutzt das Browser-Limit', () => {
+  const pc = (max: number | null) => ({ sctp: max === null ? null : { maxMessageSize: max } }) as unknown as RTCPeerConnection
+  expect(chooseDataChunkSize(null)).toBe(64 * 1024)
+  expect(chooseDataChunkSize(pc(null))).toBe(64 * 1024)
+  expect(chooseDataChunkSize(pc(64 * 1024))).toBe(64 * 1024)
+  expect(chooseDataChunkSize(pc(256 * 1024))).toBe(256 * 1024)
+  expect(chooseDataChunkSize(pc(1024 * 1024 * 1024))).toBe(256 * 1024)
+  expect(chooseDataChunkSize(pc(4096))).toBe(4096)
+  expect(chooseDataChunkSize(pc(0))).toBe(64 * 1024)
 })
 
 test('Antwortcode funktioniert genauso', async () => {

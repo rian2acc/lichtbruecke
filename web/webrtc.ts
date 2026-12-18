@@ -12,9 +12,21 @@ export interface SignalFrames {
 }
 
 const SIGNAL_CHUNK = 400
-const DATA_CHUNK = 16 * 1024
-const HIGH_WATER = 4 * 1024 * 1024
-const LOW_WATER = 1024 * 1024
+const READ_BLOCK = 1024 * 1024
+const DEFAULT_CHUNK = 64 * 1024
+const MAX_CHUNK = 256 * 1024
+const HIGH_WATER = 8 * 1024 * 1024
+const LOW_WATER = 2 * 1024 * 1024
+
+/**
+ * Wählt die Sendegröße für den Datenkanal. Der Browser meldet nach dem Verbinden,
+ * wie große Nachrichten sicher sind. Größere Stücke sparen viel Verwaltungsarbeit.
+ */
+export function chooseDataChunkSize(pc?: RTCPeerConnection | null): number {
+  const max = pc?.sctp?.maxMessageSize
+  if (typeof max !== 'number' || !Number.isFinite(max) || max <= 0) return DEFAULT_CHUNK
+  return Math.min(Math.floor(max), MAX_CHUNK)
+}
 
 function concatBytes(parts: Uint8Array[]): Uint8Array {
   let length = 0
@@ -172,7 +184,7 @@ export function waitForDataChannelOpen(dc: RTCDataChannel, timeoutMs = 20000): P
 }
 
 function waitForBufferedLow(dc: RTCDataChannel, threshold: number, timeoutMs = 8000): Promise<void> {
-  if (dc.bufferedAmount <= threshold) return Promise.resolve()
+  if (dc.bufferedAmount <= threshold || dc.readyState !== 'open') return Promise.resolve()
   return new Promise((resolve) => {
     let done = false
     const finish = () => {
@@ -180,11 +192,13 @@ function waitForBufferedLow(dc: RTCDataChannel, threshold: number, timeoutMs = 8
       done = true
       clearTimeout(timer)
       dc.removeEventListener('bufferedamountlow', finish)
+      dc.removeEventListener('close', finish)
       resolve()
     }
     const timer = setTimeout(finish, timeoutMs)
     dc.bufferedAmountLowThreshold = threshold
     dc.addEventListener('bufferedamountlow', finish)
+    dc.addEventListener('close', finish)
   })
 }
 
@@ -216,10 +230,16 @@ function waitForAck(dc: RTCDataChannel, timeoutMs = 30000): Promise<{ ok: boolea
   })
 }
 
+export interface SendFileOptions {
+  /** Größe der einzelnen DataChannel-Nachrichten in Bytes. */
+  chunkSize?: number
+}
+
 export async function sendFileOverDataChannel(
   dc: RTCDataChannel,
   file: File,
   onProgress?: (sent: number, total: number) => void,
+  options: SendFileOptions = {},
 ): Promise<void> {
   await waitForDataChannelOpen(dc)
   dc.send(
@@ -230,22 +250,30 @@ export async function sendFileOverDataChannel(
       mime: file.type || 'application/octet-stream',
     }),
   )
+  const chunkSize = Math.max(1, Math.floor(options.chunkSize ?? DEFAULT_CHUNK))
   const crc = new Crc32()
   let offset = 0
   while (offset < file.size) {
-    if (dc.bufferedAmount > HIGH_WATER) await waitForBufferedLow(dc, LOW_WATER)
-    const end = Math.min(file.size, offset + DATA_CHUNK)
-    const buffer = await file.slice(offset, end).arrayBuffer()
-    const bytes = new Uint8Array(buffer)
-    crc.update(bytes)
-    try {
-      dc.send(buffer)
-    } catch {
-      await waitForBufferedLow(dc, LOW_WATER)
-      dc.send(buffer)
+    // Eine größere Scheibe lesen und daraus mehrere Nachrichten schicken.
+    // Das spart viele kleine Dateizugriffe und hält den Datenkanal gleichmäßig gefüllt.
+    const blockEnd = Math.min(file.size, offset + READ_BLOCK)
+    const block = new Uint8Array(await file.slice(offset, blockEnd).arrayBuffer())
+    crc.update(block)
+    for (let local = 0; local < block.length; local += chunkSize) {
+      if (dc.bufferedAmount > HIGH_WATER) await waitForBufferedLow(dc, LOW_WATER)
+      if (dc.readyState !== 'open') throw new Error('Die Verbindung wurde geschlossen.')
+      const end = Math.min(block.length, local + chunkSize)
+      const part = block.subarray(local, end)
+      try {
+        dc.send(part)
+      } catch {
+        await waitForBufferedLow(dc, LOW_WATER)
+        if (dc.readyState !== 'open') throw new Error('Die Verbindung wurde geschlossen.')
+        dc.send(block.slice(local, end))
+      }
+      offset += end - local
+      onProgress?.(offset, file.size)
     }
-    offset = end
-    onProgress?.(offset, file.size)
   }
   const ackPromise = waitForAck(dc)
   dc.send(JSON.stringify({ type: 'end', crc32: crc.digest() }))
@@ -343,9 +371,11 @@ export function receiveFileOverDataChannel(
         }
         if (message.type === 'meta') {
           if (meta) return
+          const size = Number(message.size)
+          if (!Number.isSafeInteger(size) || size < 0) throw new Error('Die Startdaten sind ungültig.')
           meta = {
             name: String(message.name || 'datei'),
-            size: Number(message.size || 0),
+            size,
             mime: String(message.mime || 'application/octet-stream'),
           }
           sink = await createSink(meta.name, meta.mime)
