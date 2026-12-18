@@ -144,13 +144,13 @@ function homeHtml(): string {
           <span class="how-num">01</span>
           <h3>Licht</h3>
           <p>Der Bildschirm zeigt eine Folge von QR-Codes. Die Kamera liest sie. Funktioniert sogar im Flugmodus.</p>
-          <span class="how-meta">ca. 3 KB/s · bis 6 MB</span>
+          <span class="how-meta">ca. 4 KB/s · bis 6 MB</span>
         </article>
         <article class="how-card">
           <span class="how-num">02</span>
           <h3>Turbo</h3>
           <p>Ein eigenes Raster aus 5.184 Farbkacheln. Jede Kachel trägt zwei Bit. Die Kamera liest es live oder aus einem Zeitlupen-Video.</p>
-          <span class="how-meta">ca. 12 KB/s · bis 16 MB</span>
+          <span class="how-meta">ca. 15 KB/s · bis 16 MB</span>
         </article>
         <article class="how-card">
           <span class="how-num">03</span>
@@ -210,7 +210,7 @@ function sendReadyHtml(): string {
              state.mode === 'funk'
                ? 'Der Startcode braucht nur die Kamera. Die Datei selbst läuft danach direkt über das lokale WLAN.'
                : state.mode === 'turbo'
-                 ? 'Turbo ist etwa dreimal so schnell wie Licht. Für noch größere Dateien nimm die Funkbrücke.'
+                 ? 'Turbo ist etwa viermal so schnell wie Licht. Für noch größere Dateien nimm die Funkbrücke.'
                  : 'Licht ist der robusteste Modus. Für große Dateien nimm Turbo oder die Funkbrücke.'
            }</p>`
     }
@@ -361,6 +361,7 @@ function funkSendScanHtml(): string {
       <div class="bar"><i id="funk-scan-bar"></i></div>
       <p id="funk-scan-note" class="hint">Der Antwortcode ist meist nur ein oder zwei Rahmen lang.</p>
     </div>
+    <button class="btn ghost" type="button" data-action="show-offer">Code nochmal zeigen</button>
   </main>`
 }
 
