@@ -202,8 +202,8 @@ src/core/        Gemeinsamer Kern
   sound.ts       Ton-Modem: OFDM, Fehlerschutz, Sender und Empfänger
 src/cli/         PC-Terminal
   terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
-  menu.ts        Menü für den Doppelklick auf lichtbruecke.exe
   server.ts      Lokale Funkbrücke für PC ↔ Handy
+  menu.ts        Menü für den Doppelklick auf lichtbruecke.exe
   help.ts        Hilfe und Versionsnummer
 src/index.ts     CLI-Einstieg
 scripts/
