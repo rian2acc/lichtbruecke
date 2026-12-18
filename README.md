@@ -248,7 +248,7 @@ scripts/         Build, lokaler Webserver, Icons
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
 - **Ton mit echten Geräten:** Der Ton-Modus ist mit simulierten Kanälen getestet: sauberer Klang, Nachhall, Rauschen, Übersteuerung und Taktversatz. Ein Test mit echten Lautsprechern und Mikrofonen (zwei Handys nebeneinander) steht aus. Lautstärke, Abstand, Raumhall und die Mikrofonverarbeitung der Geräte beeinflussen die Übertragung. Wenn wenig ankommt: Tempo „Sicher“ wählen und die Geräte näher zusammenhalten.
 - **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht auf dem Sender keine Mikrofonrechte.
-- **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echtes Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
+- **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echte Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
 - **Reines ASCII:** Braucht ein hohes Terminal. Für kleine Terminals gibt es den Blockmodus.
 
 ## Lizenz
