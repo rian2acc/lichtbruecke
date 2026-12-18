@@ -78,18 +78,18 @@ So geht es:
 
 Daten als Morsezeichen: Handy A zeigt ein großes Kästchen, das zwischen Schwarz und Weiß wechselt. Handy B liest das Kästchen mit der Kamera. Ganz ohne Netzwerk, Mikrofon oder Ton. Gedacht für kurze Texte und kleine Dateien.
 
-- Das Kästchen leuchtet weiß für einen Punkt, länger weiß für einen Strich. Zwischen den Zeichen bleibt es schwarz. Der Empfänger misst die Helligkeit in der Bildmitte.
+- Das Kästchen leuchtet weiß für einen Punkt, länger weiß für einen Strich. Zwischen den Zeichen bleibt es schwarz. Der Empfänger sucht im Kamerabild selbst die blinkende Fläche und mittelt nur diese. Ein Punkt in der Bildmitte hilft beim Zielen.
 - Jeder Durchlauf beginnt mit einem Trainingsmuster (`.-.-.-.-.-.-`). Daran misst der Empfänger die Grundzeit und findet den Anfang des Rahmens. Er erkennt das Tempo selbst, am Empfänger muss man nichts einstellen.
 - Der Rahmen besteht aus gültigen internationalen Morsezeichen: `=` als Start- und Endmarke, ein Kopf mit Art, Länge und CRC32 und die Nutzdaten. Texte werden als UTF-8 übertragen, alles zusammen als Base32.
 - Drei Tempi: **Langsam** (Punkt 160 ms), **Mittel** (100 ms) und **Schnell** (70 ms). Dazu einstellbar: Kästchengröße (Klein, Mittel, Groß) und Wiederholung (Endlos oder Einmal). Der Sender zeigt die geschätzte Dauer eines Durchlaufs.
 - Textnachrichten bis 400 Zeichen tippt man direkt in der App. Kleine Dateien bis 1 KB kann man auswählen. Der Empfänger kann jederzeit einsteigen, braucht aber einen vollständigen Durchlauf.
-- Funktioniert komplett ohne Netzwerk. Handy B zeigt an, ob der Kontrast reicht. Bei Problemen: Tempo „Langsam“ wählen, das Kästchen groß und mittig halten und die Geräte ruhig halten.
+- Funktioniert komplett ohne Netzwerk. Handy B zeigt an, ob der Kontrast reicht. Bei Problemen: Tempo „Langsam“ wählen, das Kästchen gut sichtbar halten und die Geräte ruhig halten.
 
 So geht es:
 
 1. Handy A: Senden → Morse → Text eingeben oder kleine Datei wählen → Tempo und Größe wählen → Morse starten.
 2. Handy B: Empfangen → Morse → Kamera öffnen und Zugriff erlauben.
-3. Kamera von Handy B auf das Kästchen richten, etwa 10–20 cm Abstand.
+3. Kästchen gut sichtbar in die Bildmitte nehmen, etwa 10–20 cm Abstand. Der Empfänger findet es selbst.
 
 ### Auf dem PC nutzen (Windows)
 
@@ -189,7 +189,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 61 Tests: Protokoll, QR, Turbo, Prisma, Ton, Morse, Signal, Terminal, lokaler Server
+bun test          # 65 Tests: Protokoll, QR, Turbo, Prisma, Ton, Morse, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/, Web-App nach docs/ und PC-Programm nach docs/download/
 bun run build:pc  # nur das Windows-Programm nach docs/download/lichtbruecke.exe
@@ -218,6 +218,7 @@ src/core/        Gemeinsamer Kern
   prisma.ts      8-Farben-Raster mit 3 Bit pro Kachel und lokaler Farbkalibrierung
   sound.ts       Ton-Modem: OFDM, Fehlerschutz, Sender und Empfänger
   morse.ts       Morse-Modem: Punkte, Striche, Rahmen und Kamera-Auswertung
+  morse-roi.ts   Sucht das blinkende Kästchen im Kamerabild
 src/cli/         PC-Terminal
   terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
   server.ts      Lokale Funkbrücke für PC ↔ Handy
@@ -272,7 +273,7 @@ scripts/         Build, lokaler Webserver, Icons
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
 - **Ton mit echten Geräten:** Der Ton-Modus ist mit simulierten Kanälen getestet: sauberer Klang, Nachhall, Rauschen, Übersteuerung und Taktversatz. Ein Test mit echten Lautsprechern und Mikrofonen (zwei Handys nebeneinander) steht aus. Lautstärke, Abstand, Raumhall und die Mikrofonverarbeitung der Geräte beeinflussen die Übertragung. Wenn wenig ankommt: Tempo „Sicher“ wählen und die Geräte näher zusammenhalten.
 - **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht auf dem Sender keine Mikrofonrechte.
-- **Morse mit echten Geräten:** Der Morse-Modus ist mit simulierten Kamerabildern getestet: Bildrate 24 und 30 Bilder pro Sekunde, Unschärfe, Rauschen, schwacher Kontrast, Lichtschwankungen, Einstieg mitten im Rahmen und falsche Prüfsummen. Ein Test mit echten Handykameras vor echten Bildschirmen steht aus. Tempo „Schnell“ braucht eine helle, ruhige Kamera mit flüssigem Bild; bei Schwierigkeiten „Mittel“ oder „Langsam“ nehmen.
+- **Morse mit echten Geräten:** Beim ersten Test mit zwei echten Handys kam keine Nachricht an. Der Empfänger meldete „Der Takt ist abgerissen.“ Daraufhin wurde die Auswertung umgebaut: Sie sucht das blinkende Kästchen selbst im Bild, hält die gefundene Fläche fest und bricht bei verlorenem Kontakt von allein ab. Der gestrichelte Rahmen wurde durch einen Punkt ersetzt. Die neue Auswertung ist mit simulierten Kamerabildern getestet: kleine und außermittige Kästchen, Bildrate 15 bis 30 Bilder pro Sekunde (Tempo Mittel und Langsam), Unschärfe, Rauschen, schwacher Kontrast, Lichtschwankungen, Einstieg mitten im Rahmen und falsche Prüfsummen. Ein erneuter Test mit zwei echten Handys steht aus. Tempo „Schnell“ braucht eine helle, ruhige Kamera mit flüssigem Bild; bei Schwierigkeiten „Mittel“ oder „Langsam“ nehmen.
 - **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echte Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
 - **Reines ASCII:** Braucht ein hohes Terminal. Für kleine Terminals gibt es den Blockmodus.
 
