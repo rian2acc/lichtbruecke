@@ -1,0 +1,108 @@
+/* ---------- Ruhige Bedienung: kein versehentliches Verschieben ---------- */
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  touch-action: pan-y;
+}
+
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+.message-text,
+.url-card code,
+.term-mock pre,
+.file-copy strong {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+button,
+a,
+label,
+input,
+textarea,
+select,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+
+img,
+svg,
+canvas,
+video,
+a {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+
+img,
+svg,
+canvas,
+video {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.stage:fullscreen,
+.morse-stage:fullscreen {
+  touch-action: none;
+}
+
+/* Auf Berührungsgeräten bleibt kein Hover-Zustand kleben. */
+@media (hover: none) {
+  .btn.primary:hover {
+    transform: none;
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+
+  .btn.primary:active {
+    transform: translate(5px, 5px);
+    box-shadow: 0 0 0 var(--ink);
+  }
+
+  .btn.ghost:hover {
+    background: transparent;
+  }
+
+  .mode-card:hover {
+    border-color: var(--line);
+  }
+
+  .mode-card.active:hover {
+    border-color: var(--ink);
+  }
+
+  .dropzone:hover {
+    border-color: rgba(11, 27, 43, 0.36);
+    background: rgba(31, 75, 255, 0.045);
+  }
+
+  .morse-file-pick:hover {
+    border-color: rgba(11, 27, 43, 0.32);
+    background: rgba(31, 75, 255, 0.04);
+    color: var(--ink-soft);
+  }
+
+  .chip-btn:hover {
+    background: var(--white);
+  }
+}

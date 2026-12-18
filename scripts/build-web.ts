@@ -22,7 +22,7 @@ if (!result.success) {
   process.exit(1)
 }
 
-for (const file of ['index.html', 'styles.css', 'morse.css', 'manifest.json', 'sw.js']) {
+for (const file of ['index.html', 'styles.css', 'morse.css', 'touch.css', 'manifest.json', 'sw.js']) {
   cpSync(join(webDir, file), join(outDir, file))
 }
 
