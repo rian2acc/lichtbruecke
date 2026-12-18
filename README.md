@@ -1,6 +1,6 @@
 # Lichtbrücke
 
-Offline-Datentransfer zwischen Handys und PC. Über Licht, ASCII, Farbkacheln oder lokales WLAN. Ohne Konto, ohne Cloud, ohne Internet.
+Offline-Datentransfer zwischen Handys und PC. Über Licht, ASCII, Farbkacheln, Prisma oder lokales WLAN. Ohne Konto, ohne Cloud, ohne Internet.
 
 - **Web-App (GitHub Pages):** https://rian2acc.github.io/lichtbruecke/
 - **Repository:** https://github.com/rian2acc/lichtbruecke
@@ -13,7 +13,7 @@ Die Web-App läuft auf Handys und PCs. Sie wird einmal geladen und ist danach of
 Auf dem Startbildschirm wählt man:
 
 - **Senden** oder **Empfangen**
-- **Licht**, **Turbo** oder **Funkbrücke**
+- **Licht**, **Turbo**, **Prisma** oder **Funkbrücke**
 
 ### Licht
 
@@ -41,6 +41,20 @@ Ein eigenes Raster aus 92×92 Kacheln. Vier Magenta-Markierungen in den Ecken ze
 - Ein **animierter Guide** auf dem Empfänger folgt den vier erkannten Eckmarkierungen und zeigt den Zustand: „Rahmen suchen“, „Rahmen gefunden“ (Markierungen da, Daten noch nicht lesbar) oder „Rahmen erkannt“ (Rahmen lesbar).
 - Zusätzlich zum Live-Scannen kann der Empfänger ein **Zeitlupen-Video** vom sendenden Bildschirm laden. Die App spielt das Video ab und liest es Frame für Frame aus.
 - Funktioniert komplett ohne Netzwerk.
+
+### Prisma
+
+Der schnellste optische Modus. Ein Raster aus 136×136 Kacheln in acht Farben: Schwarz, Weiß, Rot, Grün, Blau, Cyan, Magenta und Gelb. Jede Kachel steht für drei Bit: Rot, Grün und Blau sind jeweils an oder aus.
+
+- Vier Magenta-Markierungen in den Ecken zeigen der Kamera das Raster, wie bei Turbo.
+- Vier kleine Farbtafeln in den Ecken des Codes enthalten alle acht Farben. Der Empfänger liest daraus Schwarz und Weiß je Ecke und gleicht damit Helligkeit, Schatten und Farbstich aus.
+- Grenze in der App: 24 MB.
+- Ungefähre Rate: ca. 70 KB/s (4.761 Bytes pro Datenrahmen, 15 Rahmen pro Sekunde; wählbar sind 10, 15 und 20). Etwa fünfmal so schnell wie Turbo.
+- Der Startrahmen wird auch hier alle 24 Datenrahmen eingeschoben.
+- Der Empfänger nutzt denselben animierten Guide wie Turbo und kann auch ein **Zeitlupen-Video** laden.
+- Funktioniert komplett ohne Netzwerk.
+
+Prisma braucht mehr Sorgfalt als Turbo: Der Code muss groß und scharf im Kamerabild stehen, die Kamera ruhig und der Bildschirm hell. Das dichte Raster verzeiht wenig Unschärfe. Wenn es hakt, Turbo nehmen.
 
 ### Funkbrücke
 
@@ -127,7 +141,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 33 Tests: Protokoll, QR, Turbo, Signal, Terminal, lokaler Server
+bun test          # 40 Tests: Protokoll, QR, Turbo, Prisma, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/ und Web-App nach docs/
 bun run dev:web   # Web-App bauen und auf http://0.0.0.0:3000 ausliefern
@@ -152,6 +166,7 @@ src/core/        Gemeinsamer Kern
   protocol.ts    Rahmenformat, Metadaten, FrameCollector
   qr.ts          QR-Matrix erzeugen und Rahmen als QR-Text kodieren
   turbo.ts       Farbkacheln kodieren und aus Kamerabildern lesen
+  prisma.ts      8-Farben-Raster mit 3 Bit pro Kachel und lokaler Farbkalibrierung
 src/cli/         PC-Terminal
   terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
   server.ts      Lokale Funkbrücke für PC ↔ Handy
@@ -180,12 +195,14 @@ scripts/         Build, lokaler Webserver, Icons
 - Der erste Rahmen enthält kompakte Binär-Metadaten: Art, Name, Typ, Größe, CRC32 der ganzen Datei, Blockgröße und Anzahl der Datenrahmen.
 - Der Empfänger sammelt Rahmen in beliebiger Reihenfolge. Wenn alle da sind, prüft er Größe und CRC32 und setzt die Datei zusammen.
 - Turbo nutzt dasselbe Rahmenformat, packt die Bytes aber als 2-Bit-Farbkacheln in ein 92×92-Raster.
-- Bei Licht und Turbo wiederholt der Sender den Startrahmen alle 24 Datenrahmen. Bei Funkbrücke wählt der Sender die Stückgröße nach dem Limit des Browsers (bis 256 KB).
+- Prisma nutzt dasselbe Rahmenformat, packt die Bytes aber als 3-Bit-Farbkacheln in ein 136×136-Raster. Vier Farbtafeln in den Ecken dienen der lokalen Kalibrierung von Helligkeit und Farbstich.
+- Bei Licht, Turbo und Prisma wiederholt der Sender den Startrahmen alle 24 Datenrahmen. Bei Funkbrücke wählt der Sender die Stückgröße nach dem Limit des Browsers (bis 256 KB).
 - Die Funkbrücke nutzt dasselbe Rahmenformat für den Verbindungscode (komprimiertes SDP mit deflate-raw) und danach einen WebRTC-DataChannel für die Datei.
 
 ## Grenzen und offene Punkte
 
 - **Echte Kameras:** Die QR- und Turbo-Erkennung ist mit gerenderten Bildern, schräger Perspektive, kleinen Rahmen (etwa 3 Pixel pro Kachel), Unschärfe und einem aufgezeichneten WebM-Video getestet. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Helligkeit, Fokus, Bildschirmflimmern und Kamerawinkel beeinflussen die Erkennung. Die hohen Turbo-Raten (12–16 fps) sind auf echten Geräten noch nicht gemessen.
+- **Prisma mit echten Kameras:** Prisma ist mit gerenderten Bildern getestet: schräge Perspektive, voller Rahmen, kleines Hochformat, Unschärfe, Rauschen, Dunkelheit sowie Helligkeitsverlauf mit Farbstich. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Das dichte Raster braucht einen großen, scharfen Code im Bild und eine ruhige Kamera. Die 70 KB/s sind auf echten Geräten noch nicht gemessen.
 - **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
 - **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
