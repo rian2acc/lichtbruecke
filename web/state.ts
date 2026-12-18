@@ -1,13 +1,15 @@
+import { MORSE_MAX_FILE, type MorseSpeed } from '../src/core/morse'
 import { PRISMA_CHUNK_SIZE } from '../src/core/prisma'
 import type { FrameCollector, ScheduledFrame } from '../src/core/protocol'
 import { soundRate, type SoundSpeed } from '../src/core/sound'
 import { TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import type { TurboGuide } from './guide'
+import type { MorseBoxSize } from './morse'
 import type { CameraScanner } from './scanner'
 import type { ReceivedFile } from './webrtc'
 
 export type Role = 'send' | 'receive'
-export type Mode = 'light' | 'turbo' | 'prisma' | 'ton' | 'funk'
+export type Mode = 'light' | 'turbo' | 'prisma' | 'ton' | 'morse' | 'funk'
 export type View =
   | 'home'
   | 'send-ready'
@@ -25,6 +27,8 @@ export type View =
   | 'funk-pc-link'
   | 'ton-send'
   | 'ton-receive'
+  | 'morse-send'
+  | 'morse-receive'
   | 'pc'
 
 export interface FunkState {
@@ -43,9 +47,15 @@ export interface AppState {
   role: Role
   mode: Mode
   toneSpeed: SoundSpeed
+  morseSpeed: MorseSpeed
+  morseRepeat: boolean
+  morseSize: MorseBoxSize
+  morseText: string
+  morseKind: 'text' | 'file'
   view: View
   file: File | null
   received: ReceivedFile | null
+  receivedText: string | null
   error: string | null
   notice: string | null
   frames: ScheduledFrame[] | null
@@ -96,9 +106,15 @@ export const state: AppState = {
   role: 'send',
   mode: 'light',
   toneSpeed: 'fast',
+  morseSpeed: 'normal',
+  morseRepeat: true,
+  morseSize: 'large',
+  morseText: '',
+  morseKind: 'text',
   view: 'home',
   file: null,
   received: null,
+  receivedText: null,
   error: null,
   notice: null,
   frames: null,
@@ -141,6 +157,7 @@ export function modeLabel(mode: Mode = state.mode): string {
   if (mode === 'turbo') return 'Turbo'
   if (mode === 'prisma') return 'Prisma'
   if (mode === 'ton') return 'Ton'
+  if (mode === 'morse') return 'Morse'
   return 'Funkbrücke'
 }
 
@@ -148,6 +165,7 @@ export function modeLimit(mode: Mode): number {
   if (mode === 'turbo') return TURBO_MAX
   if (mode === 'prisma') return PRISMA_MAX
   if (mode === 'ton') return SOUND_MAX
+  if (mode === 'morse') return MORSE_MAX_FILE
   return LIGHT_MAX
 }
 
@@ -155,5 +173,6 @@ export function modeRate(mode: Mode, toneSpeed: SoundSpeed = 'fast'): number {
   if (mode === 'turbo') return TURBO_CHUNK_SIZE * 12
   if (mode === 'prisma') return PRISMA_CHUNK_SIZE * 15
   if (mode === 'ton') return soundRate(toneSpeed)
+  if (mode === 'morse') return 0
   return LIGHT_CHUNK * 8
 }
