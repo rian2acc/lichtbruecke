@@ -1,5 +1,5 @@
 import { formatBytes, formatDuration } from '../src/core/protocol'
-import { esc, LIGHT_FPS, modeLabel, modeLimit, modeRate, state, TURBO_FPS } from './state'
+import { esc, LIGHT_FPS, modeLabel, modeLimit, modeRate, PRISMA_FPS, state, TURBO_FPS } from './state'
 
 function brandMark(): string {
   return `<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="6" cy="16" r="3.2" fill="currentColor"/><circle cx="26" cy="16" r="3.2" fill="currentColor"/><path d="M10 11h12M10 16h12M10 21h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
@@ -11,6 +11,28 @@ function iconQr(): string {
 
 function iconTurbo(): string {
   return `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="2" fill="#081018"/><rect x="17" y="3" width="12" height="12" rx="2" fill="#EC2C2C"/><rect x="3" y="17" width="12" height="12" rx="2" fill="#14D0E0"/><rect x="17" y="17" width="12" height="12" rx="2" fill="#F8FAFB" stroke="currentColor" stroke-width="1.5"/></svg>`
+}
+
+function iconPrisma(): string {
+  const cells: Array<[number, number, string]> = [
+    [3, 3, '#0b1b2b'],
+    [12, 3, '#f2453d'],
+    [21, 3, '#f5cf2e'],
+    [3, 12, '#22b8d6'],
+    [12, 12, '#f8fafb'],
+    [21, 12, '#ec3cbc'],
+    [3, 21, '#2f6bff'],
+    [12, 21, '#f5cf2e'],
+    [21, 21, '#25c56a'],
+  ]
+  return `<svg viewBox="0 0 32 32" aria-hidden="true">${cells
+    .map(
+      ([x, y, fill], index) =>
+        `<rect x="${x}" y="${y}" width="8" height="8" rx="1.6" fill="${fill}"${
+          index === 4 ? ' stroke="currentColor" stroke-width="1.3"' : ''
+        }/>`,
+    )
+    .join('')}</svg>`
 }
 
 function iconWifi(): string {
@@ -57,7 +79,14 @@ function beam(): string {
 function homeHtml(): string {
   const isSend = state.role === 'send'
   const limit = modeLimit(state.mode)
-  const limitText = state.mode === 'light' ? 'bis ca. 6 MB' : state.mode === 'turbo' ? 'bis ca. 16 MB' : 'für große Dateien'
+  const limitText =
+    state.mode === 'light'
+      ? 'bis ca. 6 MB'
+      : state.mode === 'turbo'
+        ? 'bis ca. 16 MB'
+        : state.mode === 'prisma'
+          ? 'bis ca. 24 MB'
+          : 'für große Dateien'
   return `${header()}
   <main class="home">
     <section class="hero">
@@ -97,6 +126,11 @@ function homeHtml(): string {
           <span class="mode-copy"><strong>Turbo</strong><small>Farbkacheln · schneller als QR</small></span>
           <span class="mode-tag">schneller</span>
         </button>
+        <button class="mode-card ${state.mode === 'prisma' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'prisma'}" data-mode="prisma">
+          <span class="mode-icon">${iconPrisma()}</span>
+          <span class="mode-copy"><strong>Prisma</strong><small>8 Farben · 3 Bit pro Kachel</small></span>
+          <span class="mode-tag">neu</span>
+        </button>
         <button class="mode-card ${state.mode === 'funk' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'funk'}" data-mode="funk">
           <span class="mode-icon">${iconWifi()}</span>
           <span class="mode-copy"><strong>Funkbrücke</strong><small>Lokales WLAN · große Dateien</small></span>
@@ -115,9 +149,11 @@ function homeHtml(): string {
               <p class="hint">${
                 state.mode === 'funk'
                   ? 'Beide Geräte brauchen dasselbe lokale WLAN oder einen Hotspot. Kein Internet nötig.'
-                  : state.mode === 'turbo'
-                    ? 'Handy B öffnet Turbo → Empfangen. Die Farbkacheln brauchen eine ruhige, helle Kamera.'
-                    : 'Handy B öffnet Licht → Empfangen. Der QR-Code wiederholt sich automatisch.'
+                  : state.mode === 'prisma'
+                    ? 'Handy B öffnet Prisma → Empfangen. Halte den Code groß, scharf und ruhig im Bild.'
+                    : state.mode === 'turbo'
+                      ? 'Handy B öffnet Turbo → Empfangen. Die Farbkacheln brauchen eine ruhige, helle Kamera.'
+                      : 'Handy B öffnet Licht → Empfangen. Der QR-Code wiederholt sich automatisch.'
               }</p>`
             : `<button class="btn primary big" type="button" data-action="open-scanner">
                 <span>Scanner öffnen</span>
@@ -126,9 +162,11 @@ function homeHtml(): string {
               <p class="hint">${
                 state.mode === 'funk'
                   ? 'Scanne den Verbindungscode von Handy A oder den QR-Code im PC-Terminal.'
-                  : state.mode === 'turbo'
-                    ? 'Richte die Kamera auf die Farbkacheln von Handy A.'
-                    : 'Richte die Kamera auf den QR-Code von Handy A oder auf das ASCII-Raster im PC-Terminal.'
+                  : state.mode === 'prisma'
+                    ? 'Richte die Kamera auf das Farbraster von Handy A. Je größer der Code im Bild, desto sicherer liest Prisma.'
+                    : state.mode === 'turbo'
+                      ? 'Richte die Kamera auf die Farbkacheln von Handy A.'
+                      : 'Richte die Kamera auf den QR-Code von Handy A oder auf das ASCII-Raster im PC-Terminal.'
               }</p>`
         }
       </div>
@@ -136,7 +174,7 @@ function homeHtml(): string {
 
     <section class="how">
       <div class="how-head">
-        <h2>Drei Wege. Ein Prinzip.</h2>
+        <h2>Vier Wege. Ein Prinzip.</h2>
         <p>Die Daten bleiben bei dir. Kein Upload, kein Konto, keine Cloud.</p>
       </div>
       <div class="how-grid">
@@ -154,6 +192,12 @@ function homeHtml(): string {
         </article>
         <article class="how-card">
           <span class="how-num">03</span>
+          <h3>Prisma</h3>
+          <p>136×136 Kacheln in acht Farben. Jede Kachel trägt drei Bit. Vier Farbtafeln gleichen Licht und Farbstich aus.</p>
+          <span class="how-meta">ca. 70 KB/s · bis 24 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">04</span>
           <h3>Funkbrücke</h3>
           <p>Ein optischer Startcode verbindet beide Geräte. Danach laufen die Daten direkt über euer lokales WLAN.</p>
           <span class="how-meta">viele MB/s · große Dateien</span>
@@ -174,7 +218,14 @@ function sendReadyHtml(): string {
   const limit = modeLimit(state.mode)
   const tooBig = state.mode !== 'funk' && file.size > limit
   const estimate = state.mode === 'funk' ? null : formatDuration(file.size / modeRate(state.mode))
-  const title = state.mode === 'funk' ? 'Bereit für die Funkbrücke.' : state.mode === 'turbo' ? 'Bereit für Turbo.' : 'Bereit für Licht.'
+  const title =
+    state.mode === 'funk'
+      ? 'Bereit für die Funkbrücke.'
+      : state.mode === 'prisma'
+        ? 'Bereit für Prisma.'
+        : state.mode === 'turbo'
+          ? 'Bereit für Turbo.'
+          : 'Bereit für Licht.'
   const startLabel = state.mode === 'funk' ? 'Verbindungscode zeigen' : 'Code starten'
   const steps =
     state.mode === 'funk'
@@ -209,9 +260,11 @@ function sendReadyHtml(): string {
            <p class="hint">${
              state.mode === 'funk'
                ? 'Der Startcode braucht nur die Kamera. Die Datei selbst läuft danach direkt über das lokale WLAN.'
-               : state.mode === 'turbo'
-                 ? 'Turbo ist etwa viermal so schnell wie Licht. Für noch größere Dateien nimm die Funkbrücke.'
-                 : 'Licht ist der robusteste Modus. Für große Dateien nimm Turbo oder die Funkbrücke.'
+               : state.mode === 'prisma'
+                 ? 'Prisma ist etwa fünfmal so schnell wie Turbo. Braucht eine ruhige, helle Kamera und einen großen Code im Bild.'
+                 : state.mode === 'turbo'
+                   ? 'Turbo ist etwa viermal so schnell wie Licht. Prisma ist noch schneller, braucht aber eine ruhige Kamera.'
+                   : 'Licht ist der robusteste Modus. Für große Dateien nimm Turbo, Prisma oder die Funkbrücke.'
            }</p>`
     }
   </main>`
@@ -220,7 +273,7 @@ function sendReadyHtml(): string {
 function sendStageHtml(): string {
   const file = state.file
   if (!file) return homeHtml()
-  const fpsOptions = state.mode === 'turbo' ? TURBO_FPS : LIGHT_FPS
+  const fpsOptions = state.mode === 'prisma' ? PRISMA_FPS : state.mode === 'turbo' ? TURBO_FPS : LIGHT_FPS
   return `${header()}
   <main class="stage-view">
     <div class="stage-top">
@@ -267,18 +320,20 @@ function cameraBlock(guideMode: 'qr' | 'turbo'): string {
 }
 
 function receiveScanHtml(): string {
+  const optical = state.mode !== 'light'
+  const title = state.mode === 'light' ? 'Kamera auf den QR-Code.' : state.mode === 'turbo' ? 'Kamera auf die Farbkacheln.' : 'Kamera auf das Farbraster.'
   return `${header()}
   <main class="flow scan-flow">
     <div class="scan-top">
       <button class="back" type="button" data-action="home">← Zurück</button>
       <span class="mode-chip">${modeLabel()}</span>
     </div>
-    <h1 class="flow-title">${state.mode === 'turbo' ? 'Kamera auf die Farbkacheln.' : 'Kamera auf den QR-Code.'}</h1>
+    <h1 class="flow-title">${title}</h1>
     <p class="lead">Handy A zeigt den Code im Vollbild. Halte beide Bildschirme ruhig und hell.${
-      state.mode === 'turbo' ? ' Der animierte Rahmen folgt dem erkannten Code. Du kannst auch ein Zeitlupen-Video laden.' : ''
-    }</p>
+      optical ? ' Der animierte Rahmen folgt dem erkannten Code. Du kannst auch ein Zeitlupen-Video laden.' : ''
+    }${state.mode === 'prisma' ? ' Je größer und schärfer der Code im Bild, desto sicherer liest Prisma.' : ''}</p>
     ${banner()}
-    ${cameraBlock(state.mode === 'turbo' ? 'turbo' : 'qr')}
+    ${cameraBlock(optical ? 'turbo' : 'qr')}
     <div class="scan-panel">
       <div class="progress-row"><span id="scan-progress">Noch kein Rahmen</span><span id="scan-percent">0 %</span></div>
       <div class="bar"><i id="scan-bar"></i></div>
@@ -286,12 +341,12 @@ function receiveScanHtml(): string {
       <button class="btn ghost" type="button" data-action="reset-scan">Neu scannen</button>
     </div>
     ${
-      state.mode === 'turbo'
+      optical
         ? `<label class="btn ghost video-btn">
             <input id="video-input" type="file" accept="video/*" hidden>
             Zeitlupen-Video laden
           </label>
-          <p class="hint">Nimm den Turbo-Code mit der Zeitlupen-Kamera deines Handys auf und lade das Video hier. Die App liest es offline Frame für Frame aus.</p>`
+          <p class="hint">Nimm den Code mit der Zeitlupen-Kamera deines Handys auf und lade das Video hier. Die App liest es offline Frame für Frame aus.</p>`
         : ''
     }
   </main>`
