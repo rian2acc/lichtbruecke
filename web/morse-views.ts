@@ -109,7 +109,7 @@ export function morseSendHtml(): string {
         <button class="chip-btn" type="button" data-action="fullscreen">Vollbild</button>
       </div>
       <p class="stage-hint" id="morse-status">${state.morseRepeat ? 'Das Kästchen blinkt gleich los …' : 'Das Kästchen blinkt gleich einmal …'}</p>
-      <p class="hint">Handy B: <strong>Empfangen → Morse → Kamera öffnen</strong>. Kamera auf das Kästchen richten, etwa 10–20 cm Abstand. Weiß heißt hell, Schwarz heißt dunkel.</p>
+      <p class="hint">Handy B: <strong>Empfangen → Morse → Kamera öffnen</strong>. Halte etwa 10–20 cm Abstand und richte das Kästchen auf den Punkt in der Mitte aus. Weiß heißt hell, Schwarz heißt dunkel.</p>
     </div>
   </main>`
 }
@@ -122,7 +122,7 @@ export function morseReceiveHtml(): string {
       <span class="mode-chip">Morse</span>
     </div>
     <h1 class="flow-title">Kamera auf das Kästchen.</h1>
-    <p class="lead">Richte die Kamera von Handy B auf das schwarze oder weiße Kästchen von Handy A. Halte etwa 10–20 cm Abstand und beide Geräte ruhig.</p>
+    <p class="lead">Richte die Kamera von Handy B auf das schwarze oder weiße Kästchen von Handy A. Halte etwa 10–20 cm Abstand und beide Geräte ruhig. Der Empfänger findet das blinkende Kästchen selbst.</p>
     ${banner()}
     <div class="camera-frame morse-frame" id="camera-frame">
       <video id="camera-video" playsinline muted></video>
@@ -138,9 +138,9 @@ export function morseReceiveHtml(): string {
         <span class="morse-meter-track"><i id="morse-contrast-bar"></i></span>
         <span id="morse-contrast-text" class="morse-meter-text">–</span>
       </div>
-      <p id="scan-meta" class="hint">Richte das Kästchen auf die gestrichelte Fläche in der Mitte.</p>
+      <p id="scan-meta" class="hint">Richte das Kästchen auf den Punkt in der Mitte. Der Empfänger findet es selbst.</p>
       <button class="btn ghost" type="button" data-action="reset-scan">Neu starten</button>
     </div>
-    <p class="hint">Tipp: Halte das Kästchen groß und mittig im Bild. Der Empfänger erkennt das Tempo selbst. Wenn lange nichts passiert: Auf Handy A das Tempo „Langsam“ wählen und die Kamera ruhig halten.</p>
+    <p class="hint">Tipp: Halte das Kästchen gut sichtbar im Kamerabild. Der Empfänger erkennt das Tempo selbst und sucht das blinkende Kästchen. Wenn lange nichts passiert: Auf Handy A das Tempo „Langsam“ wählen und die Kamera ruhig halten.</p>
   </main>`
 }

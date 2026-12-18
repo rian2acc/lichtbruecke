@@ -7,6 +7,7 @@ import {
   type MorseEncoded,
   type MorseSpeed,
 } from '../src/core/morse'
+import { MorseRoi } from '../src/core/morse-roi'
 import { cameraErrorMessage } from './scanner'
 
 export type MorseBoxSize = 'small' | 'medium' | 'large'
@@ -196,9 +197,14 @@ export interface MorseCameraHandle {
   stop(): void
 }
 
-/** Kleines Bild für die Helligkeitsmessung. Die Bildmitte zählt. */
+/** Kleines Bild für die Helligkeitsmessung. */
 const SAMPLE_WIDTH = 48
 const SAMPLE_HEIGHT = 36
+/** Raster, in dem das blinkende Kästchen gesucht wird. */
+const ROI_COLS = 8
+const ROI_ROWS = 6
+const CELL_WIDTH = SAMPLE_WIDTH / ROI_COLS
+const CELL_HEIGHT = SAMPLE_HEIGHT / ROI_ROWS
 
 export async function startMorseCamera(options: MorseCameraOptions): Promise<MorseCameraHandle> {
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -261,10 +267,13 @@ export async function startMorseCamera(options: MorseCameraOptions): Promise<Mor
   canvas.height = SAMPLE_HEIGHT
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const decoder = new MorseDecoder()
+  const roi = new MorseRoi(ROI_COLS, ROI_ROWS)
+  const cellMeans = new Float32Array(ROI_COLS * ROI_ROWS)
   let raf = 0
   let running = true
   let firstFrame = true
   let lastLevelAt = 0
+  let roiLocked = false
 
   const sample = () => {
     if (!running) return
@@ -282,24 +291,30 @@ export async function startMorseCamera(options: MorseCameraOptions): Promise<Mor
     } catch {
       return
     }
-    // Nur die Bildmitte messen. Dort soll das Kästchen stehen.
-    const x0 = Math.floor(SAMPLE_WIDTH * 0.3)
-    const x1 = Math.ceil(SAMPLE_WIDTH * 0.7)
-    const y0 = Math.floor(SAMPLE_HEIGHT * 0.3)
-    const y1 = Math.ceil(SAMPLE_HEIGHT * 0.7)
+    // Helligkeit pro Rasterzelle. Der Empfänger sucht selbst die Zellen, die blinken.
     const data = image.data
-    let sum = 0
-    let count = 0
-    for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
+    cellMeans.fill(0)
+    for (let y = 0; y < SAMPLE_HEIGHT; y++) {
+      const row = Math.floor(y / CELL_HEIGHT)
+      for (let x = 0; x < SAMPLE_WIDTH; x++) {
         const offset = (y * SAMPLE_WIDTH + x) * 4
-        sum += data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
-        count++
+        const value = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
+        cellMeans[row * ROI_COLS + Math.floor(x / CELL_WIDTH)] += value
       }
     }
-    const luma = count > 0 ? sum / count : 0
+    const cellPixels = CELL_WIDTH * CELL_HEIGHT
+    for (let i = 0; i < cellMeans.length; i++) cellMeans[i] /= cellPixels
     const now = performance.now()
+    const luma = roi.update(now, cellMeans).luma
     const event = decoder.pushSample(now, luma)
+    const receiving = decoder.progress.state === 'receiving'
+    if (receiving && !roiLocked) {
+      roi.lock()
+      roiLocked = true
+    } else if (!receiving && roiLocked) {
+      roi.unlock()
+      roiLocked = false
+    }
     if (firstFrame) {
       firstFrame = false
       options.onReady?.()
@@ -334,6 +349,8 @@ export async function startMorseCamera(options: MorseCameraOptions): Promise<Mor
     },
     reset() {
       decoder.reset()
+      roi.reset()
+      roiLocked = false
       firstFrame = true
     },
     stop() {
