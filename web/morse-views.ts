@@ -1,5 +1,6 @@
 import {
   encodeMorseMessage,
+  encodeMorseText,
   MORSE_MAX_TEXT,
   MORSE_SPEEDS,
   MORSE_SPEED_LABELS,
@@ -14,9 +15,11 @@ import { esc, state } from './state'
 export function morseEstimateMs(unitMs: number): number {
   const file = state.file
   if (!file) return 0
-  const mime = file.type || (state.morseKind === 'text' ? 'text/plain;charset=utf-8' : 'application/octet-stream')
-  const size = state.morseKind === 'text' ? new TextEncoder().encode(state.morseText.trim()).length : file.size
-  const encoded = encodeMorseMessage({ kind: state.morseKind, name: file.name, mime, data: new Uint8Array(size) })
+  if (state.morseKind === 'text') {
+    return morseCycleMs(encodeMorseText(state.morseText.trim()), unitMs)
+  }
+  const mime = file.type || 'application/octet-stream'
+  const encoded = encodeMorseMessage({ kind: 'file', name: file.name, mime, data: new Uint8Array(file.size) })
   return morseCycleMs(encoded, unitMs)
 }
 

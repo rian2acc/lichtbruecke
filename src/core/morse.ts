@@ -242,6 +242,34 @@ export interface MorseEncoded {
 
 const MAX_PACKET_LENGTH = 0xfffff
 
+/** Kurzform für reine Texte: "T" + 5 Zeichen CRC32 + Nutzdaten als Base32. */
+export const MORSE_COMPACT_PREFIX = 'T'
+export const MORSE_COMPACT_CRC_CHARS = 5
+const COMPACT_HEADER_CHARS = 1 + MORSE_COMPACT_CRC_CHARS
+/** 400 Zeichen UTF-8 sind höchstens 1.600 Bytes, als Base32 also 2.560 Zeichen. */
+const COMPACT_MAX_CHARS = COMPACT_HEADER_CHARS + 2600
+
+export function encodeMorseText(text: string): MorseEncoded {
+  const data = textEncoder.encode(text)
+  const crcText = encodeBase32Number(crc32(data) & 0x1ffffff, MORSE_COMPACT_CRC_CHARS)
+  const payload = base32Encode(data)
+  const base32 = MORSE_COMPACT_PREFIX + crcText + payload
+  const words: string[] = ['=']
+  for (let pos = 0; pos < base32.length; pos += 4) words.push(base32.slice(pos, pos + 4))
+  words.push('=')
+  return {
+    kind: 'text',
+    name: 'Nachricht.txt',
+    mime: 'text/plain;charset=utf-8',
+    data,
+    packet: data,
+    header: base32.slice(0, COMPACT_HEADER_CHARS),
+    payload,
+    base32,
+    words,
+  }
+}
+
 export function encodeMorseMessage(input: MorseInput): MorseEncoded {
   const packet = buildMorsePacket(input)
   if (packet.length > MAX_PACKET_LENGTH) throw new Error('Die Nachricht ist zu groß für Morse.')
@@ -407,6 +435,8 @@ export class MorseDecoder {
   private expectedCrc = 0
   private expectedPayloadChars = 0
   private expectedTotalChars = 0
+  private compactText = false
+  private compactCrcRead = false
 
   get progress(): MorseDecoderProgress {
     return {
@@ -448,6 +478,8 @@ export class MorseDecoder {
     this.expectedCrc = 0
     this.expectedPayloadChars = 0
     this.expectedTotalChars = 0
+    this.compactText = false
+    this.compactCrcRead = false
     this.gapHandled = false
   }
 
@@ -635,6 +667,21 @@ export class MorseDecoder {
     for (const char of word) {
       if (!BASE32_SET.has(char)) return this.fail('Unerwartetes Zeichen im Rahmen.')
     }
+    if (this.frameChars.length === 0 && word[0] === MORSE_COMPACT_PREFIX) {
+      this.compactText = true
+    }
+    if (this.compactText) {
+      this.frameChars += word
+      if (this.frameChars.length > COMPACT_MAX_CHARS) return this.fail('Der Rahmen ist zu lang.')
+      if (!this.compactCrcRead && this.frameChars.length >= COMPACT_HEADER_CHARS) {
+        const crcText = this.frameChars.slice(1, COMPACT_HEADER_CHARS)
+        const value = decodeBase32Number(crcText)
+        if (value === null) return this.fail('Der Kopf ist ungültig.')
+        this.expectedCrc = value >>> 0
+        this.compactCrcRead = true
+      }
+      return null
+    }
     if (this.frameChars.length < 12) {
       this.frameChars += word
       if (this.frameChars.length >= 12) {
@@ -669,6 +716,36 @@ export class MorseDecoder {
 
   private completeFrame(): MorseDecoderEvent | null {
     if (!this.started) return this.fail('Startmarke fehlt.')
+    if (this.compactText) {
+      if (!this.compactCrcRead || this.frameChars.length < COMPACT_HEADER_CHARS) {
+        return this.fail('Der Kopf ist unvollständig.')
+      }
+      const payloadText = this.frameChars.slice(COMPACT_HEADER_CHARS)
+      const bytes = base32Decode(payloadText)
+      if (!bytes) return this.fail('Die Nutzdaten sind unlesbar.')
+      if ((crc32(bytes) & 0x1ffffff) !== this.expectedCrc) return this.fail('Die Prüfsumme stimmt nicht.')
+      let text: string
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      } catch {
+        return this.fail('Der Text ist unlesbar.')
+      }
+      const unitMs = this.unitMs
+      const message: MorseDecodedMessage = {
+        kind: 'text',
+        name: 'Nachricht.txt',
+        mime: 'text/plain;charset=utf-8',
+        data: bytes,
+        text,
+        size: bytes.length,
+        unitMs,
+        payloadChars: payloadText.length,
+      }
+      this.state = 'searching'
+      this.resetFrame()
+      this.searchRuns = []
+      return { type: 'message', message }
+    }
     if (this.expectedKind === null || !this.expectedTotalChars) return this.fail('Der Kopf ist unvollständig.')
     const payloadText = this.frameChars.slice(12)
     if (payloadText.length !== this.expectedPayloadChars) return this.fail('Der Rahmen ist unvollständig.')
