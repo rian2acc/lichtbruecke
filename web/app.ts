@@ -1,17 +1,19 @@
 import {
+  buildFrameSchedule,
   createTransferFrames,
   decodeFrameText,
   encodeFrameText,
   formatBytes,
   FrameCollector,
   type Frame,
+  type ScheduledFrame,
   type TransferMeta,
 } from '../src/core/protocol'
 import { makeQrMatrix } from '../src/core/qr'
 import { detectTurbo, encodeTurboTiles, TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import { TurboGuide } from './guide'
 import { renderQrMatrixToCanvas, renderTurboTilesToCanvas } from './render'
-import { CameraScanner, cameraErrorMessage } from './scanner'
+import { CameraScanner, cameraErrorMessage, scanDimensions } from './scanner'
 import {
   $,
   app,
@@ -27,6 +29,7 @@ import {
 import { viewHtml } from './views'
 import {
   acceptAnswer,
+  chooseDataChunkSize,
   closePeer,
   compressSignal,
   createAnswerSession,
@@ -49,6 +52,7 @@ function stopStageLoop(): void {
 function stopSignalLoop(): void {
   state.stopSignal?.()
   state.stopSignal = null
+  releaseWakeLock()
 }
 
 function stopCamera(): void {
@@ -117,6 +121,7 @@ function goHome(): void {
   state.transferProgress = 0
   state.transferTotal = 0
   state.transferStatus = ''
+  funkProgressAt = 0
   render()
 }
 
@@ -170,9 +175,9 @@ async function startLightOrTurboSend(): Promise<void> {
       mime: file.type || 'application/octet-stream',
       chunkSize,
     })
-    state.frames = transfer.frames
-    state.frameTotal = transfer.frames.length
-    state.fps = state.mode === 'turbo' ? 10 : 8
+    state.frames = buildFrameSchedule(transfer)
+    state.frameTotal = transfer.total
+    state.fps = state.mode === 'turbo' ? 12 : 8
     state.paused = false
     state.view = 'send-stage'
     render()
@@ -182,11 +187,16 @@ async function startLightOrTurboSend(): Promise<void> {
   }
 }
 
-function updateStageProgress(index: number, total: number): void {
+function updateStageProgress(entry: ScheduledFrame): void {
   const frameEl = $('stage-frame')
   const bar = $('stage-bar')
-  if (frameEl) frameEl.textContent = `Rahmen ${(index % total) + 1} / ${total}`
-  if (bar) bar.style.width = `${(((index % total) + 1) / total) * 100}%`
+  if (entry.dataIndex === null) {
+    if (frameEl) frameEl.textContent = 'Startrahmen'
+    return
+  }
+  const total = state.frameTotal
+  if (frameEl) frameEl.textContent = `Rahmen ${entry.dataIndex + 1} / ${total}`
+  if (bar) bar.style.width = `${((entry.dataIndex + 1) / total) * 100}%`
 }
 
 function startStageLoop(): void {
@@ -199,24 +209,28 @@ function startStageLoop(): void {
   let index = 0
   let stopped = false
   let timer = 0
+  let nextAt = performance.now()
   const draw = () => {
     if (stopped) return
     if (!state.paused) {
-      const frame = frames[index % frames.length]
+      const entry = frames[index % frames.length]
       try {
         if (state.mode === 'light') {
-          const matrix = makeQrMatrix(encodeFrameText(frame), 'M')
+          const matrix = makeQrMatrix(encodeFrameText(entry.frame), 'M')
           renderQrMatrixToCanvas(canvas, matrix, { quiet: 4, target: 900 })
         } else {
-          renderTurboTilesToCanvas(canvas, encodeTurboTiles(frame), 920)
+          renderTurboTilesToCanvas(canvas, encodeTurboTiles(entry.frame), 920)
         }
       } catch {
         // Einen kaputten Rahmen überspringen.
       }
-      updateStageProgress(index, frames.length)
+      updateStageProgress(entry)
       index++
     }
-    timer = window.setTimeout(draw, Math.round(1000 / state.fps))
+    // Feste Taktung: kleine Zeichenzeiten werden ausgeglichen, ohne zu hetzen.
+    const now = performance.now()
+    nextAt = Math.max(nextAt + 1000 / state.fps, now)
+    timer = window.setTimeout(draw, Math.max(0, nextAt - now))
   }
   draw()
   state.stopStage = () => {
@@ -308,7 +322,8 @@ function startReceiveScanner(): void {
     onQrText: (text) => handleLightQr(text),
     onFrame: (frame) => handleIncomingFrame(frame),
     onTurboGuide: (update) => state.guide?.update(update),
-    fps: 12,
+    // Turbo ist schnell genug für viele Bilder pro Sekunde. Bei QR bremst jsQR selbst.
+    fps: state.mode === 'turbo' ? 24 : 14,
   })
   state.scanner = scanner
   scanner
@@ -409,13 +424,10 @@ async function startVideoTurboDecode(file: File): Promise<void> {
       if (stopped) return
       raf = requestAnimationFrame(step)
       const now = performance.now()
-      if (now - last < 30) return
+      if (now - last < 24) return
       last = now
       if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
-      const maxWidth = 800
-      const scale = Math.min(1, maxWidth / video.videoWidth)
-      const width = Math.max(1, Math.round(video.videoWidth * scale))
-      const height = Math.max(1, Math.round(video.videoHeight * scale))
+      const { width, height } = scanDimensions(video.videoWidth, video.videoHeight)
       if (canvas.width !== width) canvas.width = width
       if (canvas.height !== height) canvas.height = height
       const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -534,9 +546,11 @@ function startSignalLoop(kind: 'offer' | 'answer'): void {
   if (!frames || !frames.length) return
   const canvas = $('signal-canvas') as HTMLCanvasElement | null
   if (!canvas) return
+  requestWakeLock()
   let index = 0
   let stopped = false
   let timer = 0
+  let nextAt = performance.now()
   const draw = () => {
     if (stopped) return
     const frame = frames[index % frames.length]
@@ -551,7 +565,9 @@ function startSignalLoop(kind: 'offer' | 'answer'): void {
       progress.textContent = `${kind === 'offer' ? 'Verbindungscode' : 'Antwortcode'} · Rahmen ${(index % frames.length) + 1} / ${frames.length}`
     }
     index++
-    timer = window.setTimeout(draw, Math.round(1000 / SIGNAL_FPS))
+    const now = performance.now()
+    nextAt = Math.max(nextAt + 1000 / SIGNAL_FPS, now)
+    timer = window.setTimeout(draw, Math.max(0, nextAt - now))
   }
   draw()
   state.stopSignal = () => {
@@ -565,6 +581,14 @@ function scanFunkAnswer(): void {
   state.funk.collector = new FrameCollector()
   state.error = null
   state.view = 'funk-send-scan'
+  render()
+}
+
+function showFunkOfferAgain(): void {
+  stopCamera()
+  state.funk.collector = null
+  state.error = null
+  state.view = 'funk-send-offer'
   render()
 }
 
@@ -604,7 +628,7 @@ function startFunkAnswerScanner(): void {
     canvas,
     mode: 'qr',
     onQrText: (text) => handleFunkAnswerQr(text),
-    fps: 12,
+    fps: 14,
   })
   state.scanner = scanner
   scanner
@@ -665,7 +689,13 @@ async function handleFunkAnswerQr(text: string): Promise<void> {
   }
 }
 
+let funkProgressAt = 0
+
 function updateFunkProgress(received: number, total: number, label: string): void {
+  const now = performance.now()
+  // Bei großen Dateien kommen viele kleine Fortschritte an. Das DOM braucht nur etwa 15 pro Sekunde.
+  if (received < total && now - funkProgressAt < 66) return
+  funkProgressAt = now
   const progress = $('funk-progress')
   const percent = $('funk-percent')
   const bar = $('funk-bar')
@@ -693,11 +723,17 @@ async function startFunkSendTransfer(): Promise<void> {
     if (state.view !== 'funk-send-transfer') return
     state.transferStatus = 'Sende Datei …'
     updateFunkProgress(0, file.size, 'Sende Datei …')
-    await sendFileOverDataChannel(dc, file, (sent, total) => {
-      state.transferProgress = sent
-      state.transferTotal = total
-      updateFunkProgress(sent, total, 'Sende Datei …')
-    })
+    const chunkSize = chooseDataChunkSize(state.funk.pc)
+    await sendFileOverDataChannel(
+      dc,
+      file,
+      (sent, total) => {
+        state.transferProgress = sent
+        state.transferTotal = total
+        updateFunkProgress(sent, total, 'Sende Datei …')
+      },
+      { chunkSize },
+    )
     if (state.view !== 'funk-send-transfer') return
     state.view = 'funk-send-done'
     state.funk.error = null
@@ -737,7 +773,7 @@ function startFunkOfferScanner(): void {
     canvas,
     mode: 'qr',
     onQrText: (text) => void handleFunkReceiveQr(text),
-    fps: 12,
+    fps: 14,
   })
   state.scanner = scanner
   scanner
@@ -906,6 +942,9 @@ function bindView(): void {
         case 'scan-answer':
           scanFunkAnswer()
           break
+        case 'show-offer':
+          showFunkOfferAgain()
+          break
         case 'retry-funk-send':
           retryFunkSend()
           break
@@ -1042,7 +1081,7 @@ async function installApp(): Promise<void> {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => {
       // Ohne Service Worker läuft die Seite weiter, nur nicht offline.
     })
   })
