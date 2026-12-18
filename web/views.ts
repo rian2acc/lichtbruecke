@@ -35,6 +35,10 @@ function iconPrisma(): string {
     .join('')}</svg>`
 }
 
+function iconTone(): string {
+  return `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12h4l5-4v16l-5-4H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M17 11.5c1.5 1.3 2.3 2.8 2.3 4.5s-.8 3.2-2.3 4.5M21.5 7.5c2.9 2.3 4.4 5.1 4.4 8.5s-1.5 6.2-4.4 8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
+}
+
 function iconWifi(): string {
   return `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12.5a17 17 0 0 1 24 0M8 17a11 11 0 0 1 16 0M12 21.5a5 5 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="26" r="2" fill="currentColor"/></svg>`
 }
@@ -91,7 +95,9 @@ function homeHtml(): string {
         ? 'bis ca. 16 MB'
         : state.mode === 'prisma'
           ? 'bis ca. 24 MB'
-          : 'für große Dateien'
+          : state.mode === 'ton'
+            ? 'bis ca. 4 MB'
+            : 'für große Dateien'
   return `${header()}
   <main class="home">
     <section class="hero">
@@ -112,7 +118,7 @@ function homeHtml(): string {
         <button class="role-btn ${isReceive ? 'active' : ''}" type="button" role="tab" aria-selected="${isReceive}" data-role="receive">
           <span class="role-kicker">Ich möchte</span>
           <strong>Empfangen</strong>
-          <small>Code scannen</small>
+          <small>${state.mode === 'ton' ? 'Ton aufnehmen' : 'Code scannen'}</small>
         </button>
         <button class="role-btn pc" type="button" role="tab" aria-selected="false" data-action="open-pc">
           <span class="role-kicker">Auf dem</span>
@@ -140,6 +146,11 @@ function homeHtml(): string {
         <button class="mode-card ${state.mode === 'prisma' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'prisma'}" data-mode="prisma">
           <span class="mode-icon">${iconPrisma()}</span>
           <span class="mode-copy"><strong>Prisma</strong><small>8 Farben · 3 Bit pro Kachel</small></span>
+          <span class="mode-tag">8 Farben</span>
+        </button>
+        <button class="mode-card ${state.mode === 'ton' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'ton'}" data-mode="ton">
+          <span class="mode-icon">${iconTone()}</span>
+          <span class="mode-copy"><strong>Ton</strong><small>Lautsprecher &amp; Mikrofon · schnell</small></span>
           <span class="mode-tag">neu</span>
         </button>
         <button class="mode-card ${state.mode === 'funk' ? 'active' : ''}" type="button" role="radio" aria-checked="${state.mode === 'funk'}" data-mode="funk">
@@ -160,6 +171,8 @@ function homeHtml(): string {
               <p class="hint">${
                 state.mode === 'funk'
                   ? 'Beide Geräte brauchen dasselbe lokale WLAN oder einen Hotspot. Kein Internet nötig.'
+                  : state.mode === 'ton'
+                    ? 'Handy B öffnet Ton → Empfangen. Haltet die Geräte nah zusammen (ca. 10–20 cm) und dreht die Lautstärke auf.'
                   : state.mode === 'prisma'
                     ? 'Handy B öffnet Prisma → Empfangen. Halte den Code groß, scharf und ruhig im Bild.'
                     : state.mode === 'turbo'
@@ -167,12 +180,14 @@ function homeHtml(): string {
                       : 'Handy B öffnet Licht → Empfangen. Der QR-Code wiederholt sich automatisch.'
               }</p>`
             : `<button class="btn primary big" type="button" data-action="open-scanner">
-                <span>Scanner öffnen</span>
+                <span>${state.mode === 'ton' ? 'Mikrofon öffnen' : 'Scanner öffnen'}</span>
                 <span class="btn-arrow">→</span>
               </button>
               <p class="hint">${
                 state.mode === 'funk'
                   ? 'Scanne den Verbindungscode von Handy A oder den QR-Code im PC-Terminal.'
+                  : state.mode === 'ton'
+                    ? 'Halte das Mikrofon nah an den Lautsprecher von Handy A (ca. 10–20 cm). Der Ton wiederholt sich automatisch.'
                   : state.mode === 'prisma'
                     ? 'Richte die Kamera auf das Farbraster von Handy A. Je größer der Code im Bild, desto sicherer liest Prisma.'
                     : state.mode === 'turbo'
@@ -185,7 +200,7 @@ function homeHtml(): string {
 
     <section class="how">
       <div class="how-head">
-        <h2>Vier Wege. Ein Prinzip.</h2>
+        <h2>Fünf Wege. Ein Prinzip.</h2>
         <p>Die Daten bleiben bei dir. Kein Upload, kein Konto, keine Cloud.</p>
       </div>
       <div class="how-grid">
@@ -209,6 +224,12 @@ function homeHtml(): string {
         </article>
         <article class="how-card">
           <span class="how-num">04</span>
+          <h3>Ton</h3>
+          <p>Ein schneller Ton aus vielen Tönen zugleich: Der Lautsprecher sendet, das Mikrofon liest mit. Ganz ohne Netzwerk.</p>
+          <span class="how-meta">ca. 2 KB/s · bis 4 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">05</span>
           <h3>Funkbrücke</h3>
           <p>Ein optischer Startcode verbindet beide Geräte. Danach laufen die Daten direkt über euer lokales WLAN.</p>
           <span class="how-meta">viele MB/s · große Dateien</span>
@@ -228,16 +249,18 @@ function sendReadyHtml(): string {
   if (!file) return homeHtml()
   const limit = modeLimit(state.mode)
   const tooBig = state.mode !== 'funk' && file.size > limit
-  const estimate = state.mode === 'funk' ? null : formatDuration(file.size / modeRate(state.mode))
+  const estimate = state.mode === 'funk' ? null : formatDuration(file.size / modeRate(state.mode, state.toneSpeed))
   const title =
     state.mode === 'funk'
       ? 'Bereit für die Funkbrücke.'
       : state.mode === 'prisma'
         ? 'Bereit für Prisma.'
-        : state.mode === 'turbo'
-          ? 'Bereit für Turbo.'
-          : 'Bereit für Licht.'
-  const startLabel = state.mode === 'funk' ? 'Verbindungscode zeigen' : 'Code starten'
+        : state.mode === 'ton'
+          ? 'Bereit für Ton.'
+          : state.mode === 'turbo'
+            ? 'Bereit für Turbo.'
+            : 'Bereit für Licht.'
+  const startLabel = state.mode === 'funk' ? 'Verbindungscode zeigen' : state.mode === 'ton' ? 'Ton starten' : 'Code starten'
   const steps =
     state.mode === 'funk'
       ? [
@@ -245,11 +268,28 @@ function sendReadyHtml(): string {
           'Tippe auf „Verbindungscode zeigen“. Handy B öffnet Funkbrücke → Empfangen und scannt ihn.',
           'Handy B zeigt einen Antwortcode. Scanne ihn mit diesem Handy.',
         ]
-      : [
-          `Handy B öffnet Lichtbrücke → Empfangen → ${modeLabel()}.`,
-          'Tippe auf „Code starten“ und halte den Bildschirm hell.',
-          'Richte die Kamera von Handy B auf den Code. Der Code wiederholt sich automatisch.',
-        ]
+      : state.mode === 'ton'
+        ? [
+            'Handy B öffnet Lichtbrücke → Empfangen → Ton → Mikrofon öffnen.',
+            'Haltet die Geräte nah zusammen, etwa 10–20 cm. Dreht die Lautstärke von Handy A auf.',
+            'Tippe auf „Ton starten“. Der Ton wiederholt sich automatisch, bis Handy B fertig ist.',
+          ]
+        : [
+            `Handy B öffnet Lichtbrücke → Empfangen → ${modeLabel()}.`,
+            'Tippe auf „Code starten“ und halte den Bildschirm hell.',
+            'Richte die Kamera von Handy B auf den Code. Der Code wiederholt sich automatisch.',
+          ]
+  const toneSpeedBox =
+    state.mode === 'ton'
+      ? `<div class="tone-speed-box">
+          <span class="tone-speed-label">Tempo</span>
+          <div class="tone-speed-group" role="group" aria-label="Tempo wählen">
+            <button class="tone-speed-btn ${state.toneSpeed === 'fast' ? 'active' : ''}" type="button" data-tone-speed="fast"><strong>Schnell</strong><small>ca. 2 KB/s</small></button>
+            <button class="tone-speed-btn ${state.toneSpeed === 'safe' ? 'active' : ''}" type="button" data-tone-speed="safe"><strong>Sicher</strong><small>ca. 1 KB/s</small></button>
+          </div>
+          <p class="hint">Schnell braucht nahen Abstand und sauberen Klang. Wenn nichts ankommt, nimm Sicher.</p>
+        </div>`
+      : ''
   return `${header()}
   <main class="flow">
     <button class="back" type="button" data-action="home">← Zurück</button>
@@ -266,11 +306,14 @@ function sendReadyHtml(): string {
       tooBig
         ? `<div class="banner error" role="alert">Diese Datei ist mit ${formatBytes(file.size)} zu groß für ${modeLabel()}. Nimm die Funkbrücke. Sie ist für große Dateien gemacht.</div>
            <button class="btn primary big" type="button" data-mode="funk">Funkbrücke verwenden</button>`
-        : `<ol class="steps">${steps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+        : `${toneSpeedBox}
+           <ol class="steps">${steps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
            <button class="btn primary big" type="button" data-action="start-send">${startLabel} <span class="btn-arrow">→</span></button>
            <p class="hint">${
              state.mode === 'funk'
                ? 'Der Startcode braucht nur die Kamera. Die Datei selbst läuft danach direkt über das lokale WLAN.'
+               : state.mode === 'ton'
+                 ? 'Der Ton läuft nur, solange diese Seite offen ist. Bei iPhone den Klingelton-Schalter einschalten. Es wird nichts gesendet und nichts gespeichert.'
                : state.mode === 'prisma'
                  ? 'Prisma ist etwa fünfmal so schnell wie Turbo. Braucht eine ruhige, helle Kamera und einen großen Code im Bild.'
                  : state.mode === 'turbo'
@@ -312,6 +355,62 @@ function sendStageHtml(): string {
       </div>
       <p class="stage-hint">Handy B: <strong>Empfangen → ${modeLabel()}</strong> → Kamera öffnen. Bildschirm hell halten. Der Code wiederholt sich automatisch.</p>
     </div>
+  </main>`
+}
+
+function toneBars(): string {
+  return `<div class="tone-bars" aria-hidden="true">${'<i></i>'.repeat(11)}</div>`
+}
+
+function toneSendHtml(): string {
+  const file = state.file
+  if (!file) return homeHtml()
+  const speedText = state.toneSpeed === 'fast' ? 'Schnell · ca. 2 KB/s' : 'Sicher · ca. 1 KB/s'
+  return `${header()}
+  <main class="stage-view">
+    <div class="stage-top">
+      <button class="back" type="button" data-action="stop-send">← Beenden</button>
+      <span class="mode-chip">Ton</span>
+      <span class="stage-file">${esc(file.name)}</span>
+    </div>
+    <div class="tone-stage">
+      ${toneBars()}
+      <p class="tone-stage-label">Ton läuft · ${state.toneSpeed === 'fast' ? 'Schnell' : 'Sicher'}</p>
+    </div>
+    <div class="stage-info">
+      <div class="progress-row"><span id="tone-frame">Startrahmen</span><span>${formatBytes(file.size)}</span></div>
+      <div class="bar"><i id="tone-bar"></i></div>
+      <div class="stage-controls">
+        <button class="chip-btn" id="pause-btn" type="button" data-action="toggle-pause">Pause</button>
+        <span class="tone-speed-note">${speedText}</span>
+      </div>
+      <p class="stage-hint" id="tone-status">Ton startet …</p>
+      <p class="hint">Handy B: <strong>Empfangen → Ton → Mikrofon öffnen</strong>. Geräte nah zusammenhalten. Der Ton wiederholt sich automatisch.</p>
+    </div>
+  </main>`
+}
+
+function toneReceiveHtml(): string {
+  return `${header()}
+  <main class="flow scan-flow">
+    <div class="scan-top">
+      <button class="back" type="button" data-action="home">← Zurück</button>
+      <span class="mode-chip">Ton</span>
+    </div>
+    <h1 class="flow-title">Mikrofon lauscht.</h1>
+    <p class="lead">Halte die Geräte nah zusammen, etwa 10–20 cm. Handy A spielt den Ton ab. Der Ton wiederholt sich automatisch.</p>
+    ${banner()}
+    <div class="tone-listen">
+      <div class="tone-bars" aria-hidden="true">${'<i></i>'.repeat(11)}</div>
+      <div class="camera-badge" id="camera-badge">Mikrofon startet …</div>
+    </div>
+    <div class="scan-panel">
+      <div class="progress-row"><span id="scan-progress">Noch kein Rahmen</span><span id="scan-percent">0 %</span></div>
+      <div class="bar"><i id="scan-bar"></i></div>
+      <p id="scan-meta" class="hint">Suche nach dem Startrahmen …</p>
+      <button class="btn ghost" type="button" data-action="reset-scan">Neu starten</button>
+    </div>
+    <p class="hint">Tipp: Lautsprecher laut stellen und die Umgebung leise machen. Bei iPhone den Klingelton-Schalter einschalten. Wenn lange nichts passiert: Auf Handy A das Tempo „Sicher“ wählen.</p>
   </main>`
 }
 
@@ -629,7 +728,7 @@ Dateipfad (oder Datei hierher ziehen): <b>foto.jpg</b></pre>
       </div>
       <div class="pc-note">
         <span class="pc-note-icon">i</span>
-        <p><strong>Was ist enthalten?</strong> Licht (QR-Codes) und Funkbrücke (große Dateien per WLAN). Turbo und Prisma gibt es nur in der Browser-App.</p>
+        <p><strong>Was ist enthalten?</strong> Licht (QR-Codes) und Funkbrücke (große Dateien per WLAN). Turbo, Prisma und Ton gibt es in der Browser-App.</p>
       </div>
       <div class="pc-note">
         <span class="pc-note-icon">→</span>
@@ -647,6 +746,10 @@ export function viewHtml(): string {
       return sendReadyHtml()
     case 'send-stage':
       return sendStageHtml()
+    case 'ton-send':
+      return toneSendHtml()
+    case 'ton-receive':
+      return toneReceiveHtml()
     case 'receive-scan':
       return receiveScanHtml()
     case 'receive-done':
