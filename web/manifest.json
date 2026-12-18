@@ -1,7 +1,7 @@
 {
   "name": "Lichtbrücke",
   "short_name": "Lichtbrücke",
-  "description": "Dateien offline zwischen Handys und PC übertragen: über Licht, ASCII, Farbkacheln oder lokales WLAN.",
+  "description": "Dateien offline zwischen Handys und PC übertragen: über Licht, ASCII, Farbkacheln, Prisma, Ton oder lokales WLAN.",
   "lang": "de",
   "dir": "ltr",
   "start_url": "./",

@@ -1,6 +1,6 @@
 # Lichtbrücke
 
-Offline-Datentransfer zwischen Handys und PC. Über Licht, ASCII, Farbkacheln, Prisma oder lokales WLAN. Ohne Konto, ohne Cloud, ohne Internet.
+Offline-Datentransfer zwischen Handys und PC. Über Licht, ASCII, Farbkacheln, Prisma, Ton oder lokales WLAN. Ohne Konto, ohne Cloud, ohne Internet.
 
 - **Web-App (GitHub Pages):** https://rian2acc.github.io/lichtbruecke/
 - **Repository:** https://github.com/rian2acc/lichtbruecke
@@ -13,7 +13,7 @@ Die Web-App läuft auf Handys und PCs. Sie wird einmal geladen und ist danach of
 Auf dem Startbildschirm wählt man:
 
 - **Senden** oder **Empfangen**
-- **Licht**, **Turbo**, **Prisma** oder **Funkbrücke**
+- **Licht**, **Turbo**, **Prisma**, **Ton** oder **Funkbrücke**
 - **Auf dem PC**: Anleitung und Download des Windows-Programms
 
 ### Licht
@@ -57,6 +57,23 @@ Der schnellste optische Modus. Ein Raster aus 136×136 Kacheln in acht Farben: S
 
 Prisma braucht mehr Sorgfalt als Turbo: Der Code muss groß und scharf im Kamerabild stehen, die Kamera ruhig und der Bildschirm hell. Das dichte Raster verzeiht wenig Unschärfe. Wenn es hakt, Turbo nehmen.
 
+### Ton
+
+Daten als schneller Ton: Handy A spielt eine Folge kurzer Klänge über den Lautsprecher ab, Handy B liest sie mit dem Mikrofon. Ganz ohne Netzwerk, Kamera oder Licht.
+
+- Der Ton nutzt **OFDM**: 96 Trägerfrequenzen zwischen etwa 840 Hz und 9750 Hz werden gleichzeitig gesendet. Jedes Paket beginnt mit einem Trainingssymbol für die Taktsuche und den Kanalausgleich. Danach folgt ein Kopf mit Länge und Prüfsumme (CRC16), dann die Nutzdaten.
+- Als Fehlerschutz dient ein **Faltungscode** (K = 7) mit weicher Viterbi-Decodierung und Verwürfelung. Das Tempo „Schnell“ nutzt 16-QAM mit Rate 3/4 (ca. 1,9 KB/s), „Sicher“ QPSK mit Rate 3/4 (ca. 1,0 KB/s).
+- Der Empfänger findet den Start selbstständig (Schmidl-Cox-Synchronisation) und erkennt das Tempo am Kopf. Am Empfänger muss man nichts einstellen.
+- Die App teilt die Datei in Stücke von 1.024 Bytes (Grenze 4 MB). Der Sender wiederholt alle Rahmen endlos, der Empfänger kann jederzeit einsteigen.
+- Der Empfänger schaltet die Mikrofon-Filter des Browsers ab (Echo, Rauschunterdrückung, automatische Verstärkung), damit der Ton sauber ankommt.
+- Funktioniert komplett ohne Netzwerk. Die Geräte sollten etwa 10–20 cm auseinander liegen, der Lautsprecher von Handy A sollte laut sein.
+
+So geht es:
+
+1. Handy A: Senden → Ton → Datei wählen → Tempo wählen → Ton starten.
+2. Handy B: Empfangen → Ton → Mikrofon öffnen und Zugriff erlauben.
+3. Lautsprecher laut stellen, Geräte nah zusammenhalten. Der Ton wiederholt sich, bis Handy B fertig ist.
+
 ### Auf dem PC nutzen (Windows)
 
 Auf der Startseite gibt es die Auswahl **PC → Programm für Windows laden**. Dahinter liegen eine Anleitung und die Datei `lichtbruecke.exe`.
@@ -64,7 +81,7 @@ Auf der Startseite gibt es die Auswahl **PC → Programm für Windows laden**. D
 - Die Datei enthält das ganze Terminal-Programm und die nötige Laufzeit (Bun). Sie ist etwa 94 MB groß.
 - Ein Doppelklick öffnet ein Menü im Terminal-Fenster: Datei als QR-Codes zeigen, Nachricht als QR-Code zeigen, Funkbrücke starten, Hilfe.
 - Dateien kann man in das Fenster ziehen. Bei Licht erscheinen die QR-Codes direkt im Terminal, bei Funkbrücke die Adresse und ein QR-Code für das Handy.
-- Enthalten sind **Licht** (QR-Codes, bis 4 MB) und **Funkbrücke** (große Dateien per lokalem WLAN). Turbo und Prisma gibt es nur in der Browser-App.
+- Enthalten sind **Licht** (QR-Codes, bis 4 MB) und **Funkbrücke** (große Dateien per lokalem WLAN). Turbo, Prisma und Ton gibt es in der Browser-App.
 - Das Programm ist nicht signiert. Windows zeigt beim ersten Start vielleicht einen Schutz-Hinweis („Windows hat den PC geschützt“). Über „Weitere Informationen“ → „Trotzdem ausführen“ geht es weiter.
 - Die Datei wird bei jedem Build aus `src/index.ts` erzeugt und liegt auf der Website unter `download/lichtbruecke.exe`. Sie wird nicht im Repository gespeichert.
 
@@ -155,7 +172,7 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 
 ```sh
 bun install
-bun test          # 40 Tests: Protokoll, QR, Turbo, Prisma, Signal, Terminal, lokaler Server
+bun test          # 50 Tests: Protokoll, QR, Turbo, Prisma, Ton, Signal, Terminal, lokaler Server
 bun run typecheck
 bun run build     # Terminal-Bundle nach dist/, Web-App nach docs/ und PC-Programm nach docs/download/
 bun run build:pc  # nur das Windows-Programm nach docs/download/lichtbruecke.exe
@@ -182,10 +199,11 @@ src/core/        Gemeinsamer Kern
   qr.ts          QR-Matrix erzeugen und Rahmen als QR-Text kodieren
   turbo.ts       Farbkacheln kodieren und aus Kamerabildern lesen
   prisma.ts      8-Farben-Raster mit 3 Bit pro Kachel und lokaler Farbkalibrierung
+  sound.ts       Ton-Modem: OFDM, Fehlerschutz, Sender und Empfänger
 src/cli/         PC-Terminal
   terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
-  server.ts      Lokale Funkbrücke für PC ↔ Handy
   menu.ts        Menü für den Doppelklick auf lichtbruecke.exe
+  server.ts      Lokale Funkbrücke für PC ↔ Handy
   help.ts        Hilfe und Versionsnummer
 src/index.ts     CLI-Einstieg
 scripts/
@@ -197,6 +215,7 @@ web/             Handy-Web-App (PWA)
   scanner.ts     Kamera, QR-Scanner (jsQR), Turbo-Decoder
   guide.ts       Animierter Turbo-Guide auf dem Empfänger
   webrtc.ts      Funkbrücke zwischen zwei Browsern
+  tone.ts        Ton abspielen und Mikrofon auslesen
   render.ts      QR und Farbkacheln auf Canvas zeichnen
   sw.js          Offline-Cache
   manifest.json  PWA-Manifest
@@ -216,6 +235,7 @@ scripts/         Build, lokaler Webserver, Icons
 - Turbo nutzt dasselbe Rahmenformat, packt die Bytes aber als 2-Bit-Farbkacheln in ein 92×92-Raster.
 - Prisma nutzt dasselbe Rahmenformat, packt die Bytes aber als 3-Bit-Farbkacheln in ein 136×136-Raster. Vier Farbtafeln in den Ecken dienen der lokalen Kalibrierung von Helligkeit und Farbstich.
 - Bei Licht, Turbo und Prisma wiederholt der Sender den Startrahmen alle 24 Datenrahmen. Bei Funkbrücke wählt der Sender die Stückgröße nach dem Limit des Browsers (bis 256 KB).
+- Ton nutzt dasselbe Rahmenformat, packt jedes Paket aber in OFDM-Symbole mit Faltungscode, Verwürfelung und CRC16 im Kopf. Die Stückgröße beträgt 1.024 Bytes, der Sender wiederholt alle Rahmen endlos.
 - Die Funkbrücke nutzt dasselbe Rahmenformat für den Verbindungscode (komprimiertes SDP mit deflate-raw) und danach einen WebRTC-DataChannel für die Datei.
 
 ## Grenzen und offene Punkte
@@ -226,8 +246,9 @@ scripts/         Build, lokaler Webserver, Icons
 - **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
 - **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
-- **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht keine Mikrofonrechte.
-- **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echte Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
+- **Ton mit echten Geräten:** Der Ton-Modus ist mit simulierten Kanälen getestet: sauberer Klang, Nachhall, Rauschen, Übersteuerung und Taktversatz. Ein Test mit echten Lautsprechern und Mikrofonen (zwei Handys nebeneinander) steht aus. Lautstärke, Abstand, Raumhall und die Mikrofonverarbeitung der Geräte beeinflussen die Übertragung. Wenn wenig ankommt: Tempo „Sicher“ wählen und die Geräte näher zusammenhalten.
+- **Ton-Rückkanal:** Nicht eingebaut. Der Sender wiederholt die Rahmen einfach. Das kostet etwas Tempo, ist aber robuster und braucht auf dem Sender keine Mikrofonrechte.
+- **Zeitlupen-Video:** Der Video-Weg für Turbo ist mit einem WebM-Video in Chromium getestet. Echtes Zeitlupen-Dateien von iPhone und Android sollten auf den Geräten geprüft werden.
 - **Reines ASCII:** Braucht ein hohes Terminal. Für kleine Terminals gibt es den Blockmodus.
 
 ## Lizenz
