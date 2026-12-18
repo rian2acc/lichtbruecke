@@ -710,6 +710,10 @@ a {
 }
 
 .how-card:nth-child(5) {
+  --accent: #e0a100;
+}
+
+.how-card:nth-child(6) {
   --accent: #2bbd97;
 }
 
@@ -1855,7 +1859,7 @@ code {
   }
 
   .how-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
 
@@ -1894,6 +1898,16 @@ code {
   .guide {
     width: auto;
     height: 82%;
+  }
+}
+
+@media (min-width: 1100px) {
+  .how-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .how-card h3 {
+    font-size: clamp(19px, 1.65vw, 23px);
   }
 }
 
@@ -1990,6 +2004,7 @@ code {
     margin-left: 0;
     width: 100%;
   }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
