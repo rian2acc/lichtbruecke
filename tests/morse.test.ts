@@ -5,6 +5,7 @@ import {
   buildMorsePacket,
   buildMorseSegments,
   encodeMorseMessage,
+  encodeMorseText,
   MORSE_END_GAP_UNITS,
   MORSE_MAX_FILE,
   MORSE_MAX_TEXT,
@@ -305,6 +306,49 @@ test('Dateien, Umlaute und Sonderzeichen überstehen die Übertragung', () => {
 })
 
 // ---------- Kamerakanal ----------
+
+test('Die Text-Kurzform ist deutlich kürzer und kommt in allen Tempi an', () => {
+  const text = 'Hallo Welt! Grüße 🚀'
+  const full = textMessage(text)
+  const compact = encodeMorseText(text)
+  expect(compact.words.length).toBeLessThan(full.words.length)
+  expect(compact.header[0]).toBe('T')
+  expect(compact.words[0]).toBe('=')
+  expect(compact.words[compact.words.length - 1]).toBe('=')
+  expect(compact.words.slice(1, -1).join('')).toBe(compact.base32)
+  for (const speed of ['slow', 'normal', 'fast'] as MorseSpeed[]) {
+    const result = simulate(compact, MORSE_SPEEDS[speed], {
+      offset: 0.4,
+      seed: 9,
+      noise: 8,
+      blur: 0.3,
+      camHz: 30,
+      cycles: 2.4,
+    })
+    expect(result.messages.length).toBeGreaterThanOrEqual(1)
+    const got = result.messages[0]
+    expect(got.kind).toBe('text')
+    expect(got.text).toBe(text)
+    expect(got.name).toBe('Nachricht.txt')
+    expect(got.mime).toBe('text/plain;charset=utf-8')
+    expect(got.payloadChars).toBe(compact.payload.length)
+  }
+})
+
+test('Eine falsche Prüfsumme in der Text-Kurzform wird abgelehnt', () => {
+  const good = encodeMorseText('Prüfung')
+  const wrong = good.base32[1] === 'A' ? 'B' : 'A'
+  const badBase32 = good.base32.slice(0, 1) + wrong + good.base32.slice(2)
+  const badWords = ['=']
+  for (let pos = 0; pos < badBase32.length; pos += 4) badWords.push(badBase32.slice(pos, pos + 4))
+  badWords.push('=')
+  const bad = simulate({ words: badWords }, MORSE_SPEEDS.normal, { cycles: 2.2, offset: 0, seed: 4 })
+  expect(bad.messages.length).toBe(0)
+  expect(bad.events.some((event) => event.type === 'fail' && event.reason.includes('Prüfsumme'))).toBe(true)
+  const fine = simulate(good, MORSE_SPEEDS.normal, { cycles: 2.2, offset: 0, seed: 4 })
+  expect(fine.messages.length).toBeGreaterThanOrEqual(1)
+  expect(fine.messages[0].text).toBe('Prüfung')
+})
 
 test('Der Empfänger übersteht Unschärfe, Rauschen und Lichtschwankungen', () => {
   const text = 'Hallo Welt!'

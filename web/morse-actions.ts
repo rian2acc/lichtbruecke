@@ -1,5 +1,6 @@
 import {
   encodeMorseMessage,
+  encodeMorseText,
   MORSE_MAX_FILE,
   MORSE_MAX_TEXT,
   MORSE_SPEED_LABELS,
@@ -146,9 +147,13 @@ export async function startMorseSend(): Promise<void> {
   state.error = null
   state.notice = null
   try {
-    const data = new Uint8Array(await file.arrayBuffer())
-    const mime = file.type || (state.morseKind === 'text' ? 'text/plain;charset=utf-8' : 'application/octet-stream')
-    morseEncoded = encodeMorseMessage({ kind: state.morseKind, name: file.name, mime, data })
+    if (state.morseKind === 'text') {
+      morseEncoded = encodeMorseText(state.morseText)
+    } else {
+      const data = new Uint8Array(await file.arrayBuffer())
+      const mime = file.type || 'application/octet-stream'
+      morseEncoded = encodeMorseMessage({ kind: 'file', name: file.name, mime, data })
+    }
     state.paused = false
     morseFinished = false
     state.view = 'morse-send'
@@ -266,7 +271,7 @@ function updateMorseLevel(info: MorseCameraLevel): void {
       if (percent) percent.textContent = `${Math.round(fraction * 100)} %`
       if (label) label.textContent = `Zeichen ${Math.min(chars, total)} / ${total}`
     } else if (label) {
-      label.textContent = 'Kopf wird gelesen …'
+      label.textContent = chars > 0 ? `Zeichen ${chars} …` : 'Startmuster erkannt …'
     }
   }
 }
@@ -274,8 +279,10 @@ function updateMorseLevel(info: MorseCameraLevel): void {
 function finishMorseReceive(message: MorseDecodedMessage): void {
   stopMorseCamera()
   releaseWakeLock()
-  const file = new File([message.data as unknown as BlobPart], message.name, { type: message.mime })
-  state.received = { file, name: message.name, size: message.size, mime: message.mime }
+  const name = message.kind === 'text' ? 'Nachricht.txt' : message.name
+  const mime = message.kind === 'text' ? 'text/plain;charset=utf-8' : message.mime || 'application/octet-stream'
+  const file = new File([message.data as unknown as BlobPart], name, { type: mime })
+  state.received = { file, name, size: message.size, mime }
   state.receivedText = message.kind === 'text' ? (message.text ?? '') : null
   state.error = null
   state.notice = null
