@@ -1,12 +1,13 @@
 import { PRISMA_CHUNK_SIZE } from '../src/core/prisma'
 import type { FrameCollector, ScheduledFrame } from '../src/core/protocol'
+import { soundRate, type SoundSpeed } from '../src/core/sound'
 import { TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import type { TurboGuide } from './guide'
 import type { CameraScanner } from './scanner'
 import type { ReceivedFile } from './webrtc'
 
 export type Role = 'send' | 'receive'
-export type Mode = 'light' | 'turbo' | 'prisma' | 'funk'
+export type Mode = 'light' | 'turbo' | 'prisma' | 'ton' | 'funk'
 export type View =
   | 'home'
   | 'send-ready'
@@ -22,6 +23,8 @@ export type View =
   | 'funk-receive-transfer'
   | 'funk-receive-done'
   | 'funk-pc-link'
+  | 'ton-send'
+  | 'ton-receive'
   | 'pc'
 
 export interface FunkState {
@@ -39,6 +42,7 @@ export interface FunkState {
 export interface AppState {
   role: Role
   mode: Mode
+  toneSpeed: SoundSpeed
   view: View
   file: File | null
   received: ReceivedFile | null
@@ -68,6 +72,7 @@ export const LIGHT_CHUNK = 500
 export const LIGHT_MAX = 6 * 1024 * 1024
 export const TURBO_MAX = 16 * 1024 * 1024
 export const PRISMA_MAX = 24 * 1024 * 1024
+export const SOUND_MAX = 4 * 1024 * 1024
 export const LIGHT_FPS = [4, 8, 12]
 export const TURBO_FPS = [8, 12, 16]
 export const PRISMA_FPS = [10, 15, 20]
@@ -90,6 +95,7 @@ export function emptyFunk(): FunkState {
 export const state: AppState = {
   role: 'send',
   mode: 'light',
+  toneSpeed: 'fast',
   view: 'home',
   file: null,
   received: null,
@@ -134,17 +140,20 @@ export function modeLabel(mode: Mode = state.mode): string {
   if (mode === 'light') return 'Licht'
   if (mode === 'turbo') return 'Turbo'
   if (mode === 'prisma') return 'Prisma'
+  if (mode === 'ton') return 'Ton'
   return 'Funkbrücke'
 }
 
 export function modeLimit(mode: Mode): number {
   if (mode === 'turbo') return TURBO_MAX
   if (mode === 'prisma') return PRISMA_MAX
+  if (mode === 'ton') return SOUND_MAX
   return LIGHT_MAX
 }
 
-export function modeRate(mode: Mode): number {
+export function modeRate(mode: Mode, toneSpeed: SoundSpeed = 'fast'): number {
   if (mode === 'turbo') return TURBO_CHUNK_SIZE * 12
   if (mode === 'prisma') return PRISMA_CHUNK_SIZE * 15
+  if (mode === 'ton') return soundRate(toneSpeed)
   return LIGHT_CHUNK * 8
 }
