@@ -14,6 +14,7 @@ Auf dem Startbildschirm wählt man:
 
 - **Senden** oder **Empfangen**
 - **Licht**, **Turbo**, **Prisma** oder **Funkbrücke**
+- **Auf dem PC**: Anleitung und Download des Windows-Programms
 
 ### Licht
 
@@ -56,6 +57,17 @@ Der schnellste optische Modus. Ein Raster aus 136×136 Kacheln in acht Farben: S
 
 Prisma braucht mehr Sorgfalt als Turbo: Der Code muss groß und scharf im Kamerabild stehen, die Kamera ruhig und der Bildschirm hell. Das dichte Raster verzeiht wenig Unschärfe. Wenn es hakt, Turbo nehmen.
 
+### Auf dem PC nutzen (Windows)
+
+Auf der Startseite gibt es die Auswahl **PC → Programm für Windows laden**. Dahinter liegen eine Anleitung und die Datei `lichtbruecke.exe`.
+
+- Die Datei enthält das ganze Terminal-Programm und die nötige Laufzeit (Bun). Sie ist etwa 94 MB groß.
+- Ein Doppelklick öffnet ein Menü im Terminal-Fenster: Datei als QR-Codes zeigen, Nachricht als QR-Code zeigen, Funkbrücke starten, Hilfe.
+- Dateien kann man in das Fenster ziehen. Bei Licht erscheinen die QR-Codes direkt im Terminal, bei Funkbrücke die Adresse und ein QR-Code für das Handy.
+- Enthalten sind **Licht** (QR-Codes, bis 4 MB) und **Funkbrücke** (große Dateien per lokalem WLAN). Turbo und Prisma gibt es nur in der Browser-App.
+- Das Programm ist nicht signiert. Windows zeigt beim ersten Start vielleicht einen Schutz-Hinweis („Windows hat den PC geschützt“). Über „Weitere Informationen“ → „Trotzdem ausführen“ geht es weiter.
+- Die Datei wird bei jedem Build aus `src/index.ts` erzeugt und liegt auf der Website unter `download/lichtbruecke.exe`. Sie wird nicht im Repository gespeichert.
+
 ### Funkbrücke
 
 Für große Dateien. Der optische Code ist nur der Startschlüssel. Danach laufen die Daten direkt zwischen den Geräten.
@@ -79,6 +91,8 @@ lichtbruecke funk <datei>
 Das Terminal startet einen lokalen Server und zeigt einen QR-Code mit der Adresse. Die Handy-App scannt ihn im Modus Funkbrücke → Empfangen und öffnet die lokale Seite. Dort kann man die Datei herunterladen oder eine Datei an den PC senden. Dateien vom Handy landen im Ordner `received/`.
 
 ## PC-Terminal installieren und starten
+
+Für Windows gibt es die fertige `lichtbruecke.exe` auf der Website unter **PC**. Wer das Terminal-Programm selbst bauen oder mit Bun starten will:
 
 Voraussetzungen: [Bun](https://bun.sh) und ein modernes Terminal.
 
@@ -143,7 +157,8 @@ Im Terminal beendet man den Sendemodus mit `Strg+C`.
 bun install
 bun test          # 40 Tests: Protokoll, QR, Turbo, Prisma, Signal, Terminal, lokaler Server
 bun run typecheck
-bun run build     # Terminal-Bundle nach dist/ und Web-App nach docs/
+bun run build     # Terminal-Bundle nach dist/, Web-App nach docs/ und PC-Programm nach docs/download/
+bun run build:pc  # nur das Windows-Programm nach docs/download/lichtbruecke.exe
 bun run dev:web   # Web-App bauen und auf http://0.0.0.0:3000 ausliefern
 ```
 
@@ -170,7 +185,11 @@ src/core/        Gemeinsamer Kern
 src/cli/         PC-Terminal
   terminal.ts    ASCII- und Blockdarstellung, automatische Blockgröße
   server.ts      Lokale Funkbrücke für PC ↔ Handy
+  menu.ts        Menü für den Doppelklick auf lichtbruecke.exe
+  help.ts        Hilfe und Versionsnummer
 src/index.ts     CLI-Einstieg
+scripts/
+  build-pc.ts    Baut docs/download/lichtbruecke.exe für Windows
 web/             Handy-Web-App (PWA)
   app.ts         Abläufe und Ereignisse
   state.ts       Gemeinsamer Zustand und Hilfsfunktionen
@@ -203,6 +222,7 @@ scripts/         Build, lokaler Webserver, Icons
 
 - **Echte Kameras:** Die QR- und Turbo-Erkennung ist mit gerenderten Bildern, schräger Perspektive, kleinen Rahmen (etwa 3 Pixel pro Kachel), Unschärfe und einem aufgezeichneten WebM-Video getestet. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Helligkeit, Fokus, Bildschirmflimmern und Kamerawinkel beeinflussen die Erkennung. Die hohen Turbo-Raten (12–16 fps) sind auf echten Geräten noch nicht gemessen.
 - **Prisma mit echten Kameras:** Prisma ist mit gerenderten Bildern getestet: schräge Perspektive, voller Rahmen, kleines Hochformat, Unschärfe, Rauschen, Dunkelheit sowie Helligkeitsverlauf mit Farbstich. Ein Test mit echten Handykameras vor einem echten Bildschirm steht aus. Das dichte Raster braucht einen großen, scharfen Code im Bild und eine ruhige Kamera. Die 70 KB/s sind auf echten Geräten noch nicht gemessen.
+- **PC-Programm unter Windows:** Die Datei `lichtbruecke.exe` wird beim Build für Windows (64 Bit) erzeugt. In der Cloud-Umgebung ließ sie sich nicht auf einem echten Windows-PC starten. Das Menü, der Licht-Versand und die Funkbrücke sind mit Bun unter Linux getestet. Auf Windows bitte beim ersten Start prüfen: Doppelklick, Menü, QR-Darstellung im Fenster und die Funkbrücke im WLAN.
 - **Funkbrücke zwischen zwei Handys:** Der WebRTC-Aufbau mit rein lokalen Adressen konnte in der Cloud-Umgebung nicht getestet werden, weil dort kein gemeinsames lokales Netzwerk verfügbar ist. Auf echten Geräten im gleichen WLAN oder Hotspot testen. Wenn die Verbindung scheitert, Licht oder Turbo nutzen.
 - **Hotspots:** Manche Hotspots erlauben keine direkte Kommunikation zwischen Geräten. Dann ein normales WLAN verwenden oder Licht/Turbo.
 - **Sehr große Dateien:** Die Funkbrücke streamt in Stücken und nutzt im Browser verfügbaren Speicher (OPFS), wo möglich. Die praktische Größe hängt vom Handy, Browser und freien Speicher ab. Downloads großer Dateien können auf dem iPhone über das Teilen-Menü gespeichert werden.
