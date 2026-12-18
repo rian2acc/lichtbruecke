@@ -9,10 +9,11 @@ import {
   type ScheduledFrame,
   type TransferMeta,
 } from '../src/core/protocol'
+import { detectPrisma, encodePrismaTiles, PRISMA_CHUNK_SIZE, PRISMA_SCAN_SIDE } from '../src/core/prisma'
 import { makeQrMatrix } from '../src/core/qr'
 import { detectTurbo, encodeTurboTiles, TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import { TurboGuide } from './guide'
-import { renderQrMatrixToCanvas, renderTurboTilesToCanvas } from './render'
+import { renderPrismaTilesToCanvas, renderQrMatrixToCanvas, renderTurboTilesToCanvas } from './render'
 import { CameraScanner, cameraErrorMessage, scanDimensions } from './scanner'
 import {
   $,
@@ -64,8 +65,8 @@ function stopCamera(): void {
   state.stopVideo = null
 }
 
-function ensureTurboGuide(): void {
-  if (state.mode !== 'turbo' || state.view !== 'receive-scan') return
+function ensureOpticalGuide(): void {
+  if ((state.mode !== 'turbo' && state.mode !== 'prisma') || state.view !== 'receive-scan') return
   const canvas = $('guide-canvas') as HTMLCanvasElement | null
   const video = $('camera-video') as HTMLVideoElement | null
   if (!canvas || !video) return
@@ -151,9 +152,9 @@ function handleFileSelected(file: File | undefined | null): void {
   render()
 }
 
-// ---------- Senden: Licht und Turbo ----------
+// ---------- Senden: Licht, Turbo und Prisma ----------
 
-async function startLightOrTurboSend(): Promise<void> {
+async function startOpticalSend(): Promise<void> {
   const file = state.file
   if (!file) return
   const limit = modeLimit(state.mode)
@@ -169,7 +170,7 @@ async function startLightOrTurboSend(): Promise<void> {
   state.notice = null
   try {
     const data = new Uint8Array(await file.arrayBuffer())
-    const chunkSize = state.mode === 'turbo' ? TURBO_CHUNK_SIZE : LIGHT_CHUNK
+    const chunkSize = state.mode === 'prisma' ? PRISMA_CHUNK_SIZE : state.mode === 'turbo' ? TURBO_CHUNK_SIZE : LIGHT_CHUNK
     const transfer = createTransferFrames(data, {
       name: file.name,
       mime: file.type || 'application/octet-stream',
@@ -177,7 +178,7 @@ async function startLightOrTurboSend(): Promise<void> {
     })
     state.frames = buildFrameSchedule(transfer)
     state.frameTotal = transfer.total
-    state.fps = state.mode === 'turbo' ? 12 : 8
+    state.fps = state.mode === 'prisma' ? 15 : state.mode === 'turbo' ? 12 : 8
     state.paused = false
     state.view = 'send-stage'
     render()
@@ -218,8 +219,10 @@ function startStageLoop(): void {
         if (state.mode === 'light') {
           const matrix = makeQrMatrix(encodeFrameText(entry.frame), 'M')
           renderQrMatrixToCanvas(canvas, matrix, { quiet: 4, target: 900 })
-        } else {
+        } else if (state.mode === 'turbo') {
           renderTurboTilesToCanvas(canvas, encodeTurboTiles(entry.frame), 920)
+        } else {
+          renderPrismaTilesToCanvas(canvas, encodePrismaTiles(entry.frame), 1088)
         }
       } catch {
         // Einen kaputten Rahmen überspringen.
@@ -258,7 +261,7 @@ function requestFullscreen(): void {
   if (stage?.requestFullscreen) stage.requestFullscreen().catch(() => {})
 }
 
-// ---------- Empfangen: Licht und Turbo ----------
+// ---------- Empfangen: Licht, Turbo und Prisma ----------
 
 function startReceiveScan(): void {
   cleanupAll()
@@ -314,16 +317,17 @@ function startReceiveScanner(): void {
   const video = $('camera-video') as HTMLVideoElement | null
   const canvas = $('scan-canvas') as HTMLCanvasElement | null
   if (!video || !canvas) return
-  if (state.mode === 'turbo') ensureTurboGuide()
+  if (state.mode !== 'light') ensureOpticalGuide()
+  const scannerMode: 'qr' | 'turbo' | 'prisma' = state.mode === 'light' ? 'qr' : state.mode === 'turbo' ? 'turbo' : 'prisma'
   const scanner = new CameraScanner({
     video,
     canvas,
-    mode: state.mode === 'turbo' ? 'turbo' : 'qr',
+    mode: scannerMode,
     onQrText: (text) => handleLightQr(text),
     onFrame: (frame) => handleIncomingFrame(frame),
     onTurboGuide: (update) => state.guide?.update(update),
-    // Turbo ist schnell genug für viele Bilder pro Sekunde. Bei QR bremst jsQR selbst.
-    fps: state.mode === 'turbo' ? 24 : 14,
+    // Turbo und Prisma sind schnell genug für viele Bilder pro Sekunde. Bei QR bremst jsQR selbst.
+    fps: state.mode === 'light' ? 14 : state.mode === 'turbo' ? 24 : 20,
   })
   state.scanner = scanner
   scanner
@@ -390,13 +394,13 @@ function resetScan(): void {
   setScanNote('Suche nach dem Startrahmen …')
 }
 
-async function startVideoTurboDecode(file: File): Promise<void> {
-  if (state.view !== 'receive-scan' || state.mode !== 'turbo') return
+async function startVideoOpticalDecode(file: File): Promise<void> {
+  if (state.view !== 'receive-scan' || (state.mode !== 'turbo' && state.mode !== 'prisma')) return
   stopCamera()
   const video = $('camera-video') as HTMLVideoElement | null
   const canvas = $('scan-canvas') as HTMLCanvasElement | null
   if (!video || !canvas) return
-  ensureTurboGuide()
+  ensureOpticalGuide()
   const url = URL.createObjectURL(file)
   let stopped = false
   let raf = 0
@@ -427,7 +431,8 @@ async function startVideoTurboDecode(file: File): Promise<void> {
       if (now - last < 24) return
       last = now
       if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
-      const { width, height } = scanDimensions(video.videoWidth, video.videoHeight)
+      const scanSide = state.mode === 'prisma' ? PRISMA_SCAN_SIDE : undefined
+      const { width, height } = scanDimensions(video.videoWidth, video.videoHeight, scanSide)
       if (canvas.width !== width) canvas.width = width
       if (canvas.height !== height) canvas.height = height
       const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -435,7 +440,7 @@ async function startVideoTurboDecode(file: File): Promise<void> {
       ctx.drawImage(video, 0, 0, width, height)
       try {
         const image = ctx.getImageData(0, 0, width, height)
-        const detection = detectTurbo(image)
+        const detection = state.mode === 'prisma' ? detectPrisma(image) : detectTurbo(image)
         state.guide?.update({
           corners: detection.corners,
           frameOk: detection.frame !== null,
@@ -914,7 +919,7 @@ function bindView(): void {
           break
         case 'start-send':
           if (state.mode === 'funk') void startFunkSend()
-          else void startLightOrTurboSend()
+          else void startOpticalSend()
           break
         case 'pick-other': {
           const input = $('pick-other-input') as HTMLInputElement | null
@@ -982,7 +987,7 @@ function bindView(): void {
   videoInput?.addEventListener('change', () => {
     const file = videoInput.files?.[0]
     videoInput.value = ''
-    if (file) void startVideoTurboDecode(file)
+    if (file) void startVideoOpticalDecode(file)
   })
 
   const dropzone = $('dropzone')
