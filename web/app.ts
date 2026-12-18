@@ -14,6 +14,22 @@ import { makeQrMatrix } from '../src/core/qr'
 import { SOUND_CHUNK_SIZE } from '../src/core/sound'
 import { detectTurbo, encodeTurboTiles, TURBO_CHUNK_SIZE } from '../src/core/turbo'
 import { TurboGuide } from './guide'
+import {
+  bindMorseControls,
+  copyReceivedText,
+  cycleMorseSize,
+  prepareMorseForFile,
+  resetMorse,
+  resetMorseReceive,
+  startMorseCameraStage,
+  startMorsePlaybackStage,
+  startMorseReceive,
+  startMorseSend,
+  startMorseTextSend,
+  stopMorse,
+  toggleMorsePause,
+  toggleMorseTorch,
+} from './morse-actions'
 import { renderPrismaTilesToCanvas, renderQrMatrixToCanvas, renderTurboTilesToCanvas } from './render'
 import { CameraScanner, cameraErrorMessage, scanDimensions } from './scanner'
 import {
@@ -46,7 +62,7 @@ import {
 
 // ---------- Aufräumen ----------
 
-function stopStageLoop(): void {
+export function stopStageLoop(): void {
   state.stopStage?.()
   state.stopStage = null
   releaseWakeLock()
@@ -58,7 +74,7 @@ function stopSignalLoop(): void {
   releaseWakeLock()
 }
 
-function stopCamera(): void {
+export function stopCamera(): void {
   state.scanner?.stop()
   state.scanner = null
   state.guide?.stop()
@@ -77,7 +93,7 @@ function ensureOpticalGuide(): void {
   state.guide = new TurboGuide(canvas, $('guide-pill'))
 }
 
-function resetFunk(): void {
+export function resetFunk(): void {
   stopSignalLoop()
   closePeer(state.funk.pc)
   state.funk = emptyFunk()
@@ -88,7 +104,7 @@ function resetFunk(): void {
 let toneHandle: ToneHandle | null = null
 let toneContext: AudioContext | null = null
 
-function stopTone(): void {
+export function stopTone(): void {
   toneHandle?.stop()
   toneHandle = null
   if (toneContext) {
@@ -103,15 +119,17 @@ function takeToneContext(): AudioContext | null {
   return ctx
 }
 
-function cleanupAll(): void {
+export function cleanupAll(): void {
   stopStageLoop()
   stopSignalLoop()
   stopCamera()
   stopTone()
+  stopMorse()
   resetFunk()
+  state.receivedText = null
 }
 
-async function requestWakeLock(): Promise<void> {
+export async function requestWakeLock(): Promise<void> {
   if (state.wakeLock) return
   try {
     const wakeLock = navigator.wakeLock
@@ -121,7 +139,7 @@ async function requestWakeLock(): Promise<void> {
   }
 }
 
-function releaseWakeLock(): void {
+export function releaseWakeLock(): void {
   if (!state.wakeLock) return
   state.wakeLock.release().catch(() => {})
   state.wakeLock = null
@@ -145,6 +163,9 @@ function goHome(): void {
   state.transferProgress = 0
   state.transferTotal = 0
   state.transferStatus = ''
+  state.paused = false
+  state.receivedText = null
+  resetMorse()
   funkProgressAt = 0
   render()
 }
@@ -176,7 +197,10 @@ function handleFileSelected(file: File | undefined | null): void {
   stopStageLoop()
   stopCamera()
   stopTone()
+  prepareMorseForFile()
   resetFunk()
+  state.receivedText = null
+  state.paused = false
   state.file = file
   state.error = null
   state.notice = null
@@ -310,6 +334,7 @@ function startToneReceive(): void {
   state.receivedFrames = 0
   state.totalFrames = 0
   state.received = null
+  state.receivedText = null
   state.error = null
   state.notice = null
   // Direkt im Klick anlegen, damit der Browser den Ton freigibt.
@@ -405,8 +430,9 @@ function startStageLoop(): void {
 }
 
 function togglePause(): void {
-  state.paused = !state.paused
+  if (toggleMorsePause()) return
   const button = $('pause-btn')
+  state.paused = !state.paused
   if (button) button.textContent = state.paused ? 'Weiter' : 'Pause'
   if (state.mode === 'ton' && toneHandle) {
     if (state.paused) toneHandle.pause()
@@ -434,25 +460,30 @@ function startReceiveScan(): void {
     startToneReceive()
     return
   }
+  if (state.mode === 'morse') {
+    startMorseReceive()
+    return
+  }
   cleanupAll()
   state.collector = new FrameCollector()
   state.receivedFrames = 0
   state.totalFrames = 0
   state.received = null
+  state.receivedText = null
   state.error = null
   state.notice = null
   state.view = 'receive-scan'
   render()
 }
 
-function setCameraBadge(text: string, isError = false): void {
+export function setCameraBadge(text: string, isError = false): void {
   const badge = $('camera-badge')
   if (!badge) return
   badge.textContent = text
   badge.classList.toggle('error', isError)
 }
 
-function setScanNote(text: string): void {
+export function setScanNote(text: string): void {
   const note = $('scan-meta')
   if (note) note.textContent = text
 }
@@ -550,6 +581,7 @@ function handleIncomingFrame(frame: Frame): void {
     }
     const file = new File([result.data as unknown as BlobPart], result.meta.name, { type: result.meta.mime })
     state.received = { file, name: result.meta.name, size: result.meta.size, mime: result.meta.mime }
+    state.receivedText = null
     if (state.view === 'ton-receive') {
       stopTone()
       releaseWakeLock()
@@ -1095,13 +1127,27 @@ function bindView(): void {
         case 'start-send':
           if (state.mode === 'funk') void startFunkSend()
           else if (state.mode === 'ton') void startToneSend()
+          else if (state.mode === 'morse') void startMorseSend()
           else void startOpticalSend()
           break
+        case 'start-morse-text':
+          startMorseTextSend()
+          break
         case 'pick-other': {
+          if (state.mode === 'morse' && state.morseKind === 'text') {
+            goHome()
+            break
+          }
           const input = $('pick-other-input') as HTMLInputElement | null
           input?.click()
           break
         }
+        case 'cycle-morse-size':
+          cycleMorseSize()
+          break
+        case 'copy-text':
+          void copyReceivedText()
+          break
         case 'stop-send':
           goHome()
           break
@@ -1113,6 +1159,7 @@ function bindView(): void {
           break
         case 'reset-scan':
           if (state.mode === 'ton' && state.view === 'ton-receive') startToneReceive()
+          else if (state.mode === 'morse' && state.view === 'morse-receive') resetMorseReceive()
           else resetScan()
           break
         case 'save-file':
@@ -1165,6 +1212,7 @@ function bindView(): void {
       render()
     })
   })
+  bindMorseControls()
 
   const fileInput = $('file-input') as HTMLInputElement | null
   fileInput?.addEventListener('change', () => {
@@ -1207,8 +1255,11 @@ function bindView(): void {
 
   const torch = $('torch-btn')
   torch?.addEventListener('click', async () => {
-    if (!state.scanner) return
-    const on = await state.scanner.toggleTorch()
+    const morseOn = await toggleMorseTorch()
+    let on: boolean | null = null
+    if (morseOn !== null) on = morseOn
+    else if (state.scanner) on = await state.scanner.toggleTorch()
+    if (on === null) return
     torch.textContent = on ? 'Licht aus' : 'Licht'
   })
 
@@ -1226,6 +1277,12 @@ function afterRender(): void {
       break
     case 'ton-receive':
       void startToneListening()
+      break
+    case 'morse-send':
+      startMorsePlaybackStage()
+      break
+    case 'morse-receive':
+      void startMorseCameraStage()
       break
     case 'receive-scan':
       startReceiveScanner()
@@ -1248,7 +1305,7 @@ function afterRender(): void {
   }
 }
 
-function render(): void {
+export function render(): void {
   app.innerHTML = viewHtml()
   bindView()
   if (deferredPrompt) {
