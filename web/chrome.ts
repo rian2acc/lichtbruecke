@@ -26,3 +26,50 @@ export function banner(): string {
   if (state.notice) return `<div class="banner notice">${esc(state.notice)}</div>`
   return ''
 }
+
+export function howSectionHtml(): string {
+  return `<section class="how">
+      <div class="how-head">
+        <h2>Sechs Wege. Ein Prinzip.</h2>
+        <p>Die Daten bleiben bei dir. Kein Upload, kein Konto, keine Cloud.</p>
+      </div>
+      <div class="how-grid">
+        <article class="how-card">
+          <span class="how-num">01</span>
+          <h3>Licht</h3>
+          <p>Der Bildschirm zeigt eine Folge von QR-Codes. Die Kamera liest sie. Funktioniert sogar im Flugmodus.</p>
+          <span class="how-meta">ca. 4 KB/s · bis 6 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">02</span>
+          <h3>Turbo</h3>
+          <p>Ein eigenes Raster aus 5.184 Farbkacheln. Jede Kachel trägt zwei Bit. Die Kamera liest es live oder aus einem Zeitlupen-Video.</p>
+          <span class="how-meta">ca. 15 KB/s · bis 16 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">03</span>
+          <h3>Prisma</h3>
+          <p>136×136 Kacheln in acht Farben. Jede Kachel trägt drei Bit. Vier Farbtafeln gleichen Licht und Farbstich aus.</p>
+          <span class="how-meta">ca. 70 KB/s · bis 24 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">04</span>
+          <h3>Ton</h3>
+          <p>Ein schneller Ton aus vielen Tönen zugleich: Der Lautsprecher sendet, das Mikrofon liest mit. Ganz ohne Netzwerk.</p>
+          <span class="how-meta">ca. 2 KB/s · bis 4 MB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">05</span>
+          <h3>Morse</h3>
+          <p>Ein Kästchen wechselt zwischen Schwarz und Weiß. Kurz hell ist ein Punkt, lang hell ein Strich. Die Kamera liest den Morse-Code.</p>
+          <span class="how-meta">Texte &amp; bis 1 KB</span>
+        </article>
+        <article class="how-card">
+          <span class="how-num">06</span>
+          <h3>Funkbrücke</h3>
+          <p>Ein optischer Startcode verbindet beide Geräte. Danach laufen die Daten direkt über euer lokales WLAN.</p>
+          <span class="how-meta">viele MB/s · große Dateien</span>
+        </article>
+      </div>
+    </section>`
+}
