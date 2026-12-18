@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { formatBytes } from '../core/protocol'
@@ -216,6 +216,7 @@ export function runFunkServer(options: FunkServerOptions): ReturnType<typeof Bun
             ...headers,
             'Content-Type': 'application/octet-stream',
             'Content-Length': String(fileSize),
+            'Accept-Ranges': 'bytes',
             'Content-Disposition': `attachment; filename="${fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
           },
         })
@@ -224,8 +225,9 @@ export function runFunkServer(options: FunkServerOptions): ReturnType<typeof Bun
       if (request.method === 'POST' && url.pathname === `${base}/upload`) {
         const requested = safeFileName(url.searchParams.get('name') || 'datei')
         const destination = uniquePath(outDir, requested)
+        let writer: { write(chunk: Uint8Array): unknown; end(): unknown } | null = null
         try {
-          const writer = Bun.file(destination).writer()
+          writer = Bun.file(destination).writer()
           const body = request.body
           if (body) {
             const reader = body.getReader()
@@ -236,10 +238,20 @@ export function runFunkServer(options: FunkServerOptions): ReturnType<typeof Bun
             }
           }
           await writer.end()
+          writer = null
           const size = statSync(destination).size
           console.log(`\nEmpfangen: ${basename(destination)} (${formatBytes(size)}) → ${destination}`)
           return Response.json({ ok: true, name: basename(destination), size }, { headers })
         } catch (error) {
+          // Keine halbe Datei liegen lassen, wenn die Verbindung abbricht.
+          if (writer) {
+            try {
+              await writer.end()
+            } catch {
+              // Der Schreibvorgang ist schon beendet.
+            }
+          }
+          rmSync(destination, { force: true })
           return Response.json(
             { ok: false, error: error instanceof Error ? error.message : 'Speichern fehlgeschlagen' },
             { status: 500, headers },
